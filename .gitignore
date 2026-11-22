@@ -1,0 +1,21 @@
+# Dépendances
+node_modules/
+
+# Configuration locale (contient des secrets) – seul .env.example est versionné
+.env
+
+# Base SQLite locale
+*.db
+*.db-journal
+
+# Médias envoyés en local
+server/storage/
+
+# Fichiers générés
+dist/
+server/src/generated/
+
+# Divers
+*.log
+.DS_Store
+Thumbs.db

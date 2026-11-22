@@ -1,0 +1,10 @@
+{
+  "name": "@baladna/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Code partagé entre le serveur et l'interface web (constantes, types, validations)",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}
