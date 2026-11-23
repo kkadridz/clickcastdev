@@ -10,8 +10,9 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
-import { fieldErrors, loginSchema, passwordChangeSchema, type AuthUser, type Role } from '@baladna/shared';
+import { fieldErrors, loginSchema, passwordChangeSchema, type AuthUser } from '@baladna/shared';
 import { prisma } from '../../db';
+import { loadGrants } from '../access/access';
 import { audit } from '../audit/audit';
 import { closeSession, openSession, requireAuth } from './session';
 
@@ -71,7 +72,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   await audit(req, 'LOGIN', 'User', user.id, undefined, user.id);
   openSession(res, user.id);
 
-  const body: AuthUser = { id: user.id, email: user.email, name: user.name, role: user.role as Role };
+  const body: AuthUser = { id: user.id, email: user.email, name: user.name, grants: await loadGrants(user.id) };
   res.json(body);
 });
 

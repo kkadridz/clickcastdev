@@ -17,6 +17,16 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Entité courante (back-office) : envoyée avec chaque requête dans l'en-tête
+ * X-Organization-Id. Le serveur vérifie que l'utilisateur y a accès.
+ */
+let organizationId: string | null = null;
+export const setOrganizationHeader = (id: string | null) => {
+  organizationId = id;
+};
+const orgHeader = (): Record<string, string> => (organizationId ? { 'X-Organization-Id': organizationId } : {});
+
 /** Appelé quand la session a expiré (401) : le back-office renvoie vers la connexion. */
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: (() => void) | null) => {
@@ -47,6 +57,7 @@ export async function api<T>(
       method: options.method ?? 'GET',
       credentials: 'same-origin',
       headers: {
+        ...orgHeader(),
         ...(options.body !== undefined && { 'Content-Type': 'application/json' }),
         ...options.headers,
       },
@@ -70,6 +81,7 @@ export function apiUploadWithProgress<T>(path: string, file: File, onProgress: (
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api${path}`);
     xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(orgHeader())) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };

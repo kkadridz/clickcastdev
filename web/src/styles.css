@@ -1,11 +1,17 @@
 @import "tailwindcss";
 
-/* Couleurs de la marque (à ajuster avec la charte Baladna) et police.
+/* Charte graphique Baladna (couleurs relevées sur le logo officiel) et police.
+   - rouge Baladna : fond de l'ovale du logo ;
+   - sable doré : l'arbre et l'anneau du logo ;
    Cairo couvre l'arabe et le latin ; elle est intégrée au projet
    (@fontsource) pour fonctionner sans Internet. */
 @theme {
-  --color-brand: #0b6e4f;
-  --color-brand-dark: #08513a;
+  --color-brand: #97262c;
+  --color-brand-dark: #6b1a1f;
+  --color-brand-darker: #4a1215;
+  --color-gold: #f2c691;
+  --color-gold-light: #f8e6cc;
+  --color-gold-dark: #c9924f;
   --font-sans: 'Cairo Variable', system-ui, 'Segoe UI', Arial, sans-serif;
 }
 

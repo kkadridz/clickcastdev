@@ -70,22 +70,27 @@ playerRouter.get('/me', requireScreen, async (req, res) => {
 // --- Paquet de contenu ----------------------------------------------------------------
 playerRouter.get('/snapshot', requireScreen, async (req, res) => {
   const screen = req.screen!;
-  if (screen.status !== 'ACTIVE') {
+  if (screen.status !== 'ACTIVE' || !screen.organizationId) {
     res.status(403).json({ error: 'Écran pas encore appairé' });
     return;
   }
   await prisma.screen.update({ where: { id: screen.id }, data: { lastSeenAt: new Date() } });
   notifyAdmins();
   const sleepScheduleId = await effectiveScheduleId(screen);
-  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ zoneId: screen.zoneId, sleepScheduleId }));
+  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ organizationId: screen.organizationId, zoneId: screen.zoneId, sleepScheduleId }));
 });
 
 // --- Prévisualisation (back-office) -----------------------------------------------
-// ?zone=<id> (contenu de cette zone), ?zone=none (écran sans zone) ou ?zone=all (tout) ;
-// ?pending=1 pour inclure les contenus en attente de validation.
+// ?org=<entité> obligatoire ; ?zone=<id> (contenu de cette zone), ?zone=none (écran sans zone)
+// ou ?zone=all (tout) ; ?pending=1 pour inclure les contenus en attente de validation.
 playerRouter.get('/preview', requireAuth, async (req, res) => {
+  const org = typeof req.query.org === 'string' ? req.query.org : '';
+  if (!org || !req.access!.hasOrganization(org) || !(await prisma.organization.findUnique({ where: { id: org } }))) {
+    res.status(403).json({ error: 'Vous n’avez pas accès à cette entité' });
+    return;
+  }
   const q = typeof req.query.zone === 'string' ? req.query.zone : 'all';
   const zone = q === 'all' ? 'ALL' : q === 'none' ? null : q;
-  const snapshot = await buildSnapshot({ zoneId: zone, includePending: req.query.pending === '1' });
+  const snapshot = await buildSnapshot({ organizationId: org, zoneId: zone, includePending: req.query.pending === '1' });
   res.set('Cache-Control', 'no-store').json(snapshot);
 });

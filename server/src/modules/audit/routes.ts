@@ -1,14 +1,15 @@
 /**
- * Historique des actions (Administrateur et Validateur).
+ * Historique des actions de l'entité courante (privilège audit.view).
  *
  *  GET /api/audit?page=1&userId=…&action=…&entityType=…&from=AAAA-MM-JJ&to=AAAA-MM-JJ
  *  GET /api/audit/filters   valeurs disponibles pour les filtres
  */
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import type { AuditLogDto, AuditPageDto } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
-import { requireAuth, requireRole } from '../auth/session';
+import { requireOrg, requirePermission } from '../access/access';
+import { requireAuth } from '../auth/session';
 
 const PAGE_SIZE = 50;
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
@@ -23,13 +24,21 @@ function parseDetails(raw: string | null): Record<string, unknown> | null {
 }
 
 export const auditRouter = Router();
-auditRouter.use(requireAuth, requireRole('ADMIN', 'VALIDATOR'));
+auditRouter.use(requireAuth, requireOrg, requirePermission('audit.view'));
+
+/**
+ * Lignes visibles : celles de l'entité courante, plus les actions générales
+ * (connexions, rôles, entités…) pour ceux qui ont l'historique de toutes les entités.
+ */
+const scopeWhere = (req: Request): Prisma.AuditLogWhereInput =>
+  req.access!.canGlobally('audit.view') ? { OR: [{ organizationId: req.orgId! }, { organizationId: null }] } : { organizationId: req.orgId! };
 
 auditRouter.get('/', async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const from = str(req.query.from);
   const to = str(req.query.to);
   const where: Prisma.AuditLogWhereInput = {
+    AND: [scopeWhere(req)],
     userId: str(req.query.userId),
     action: str(req.query.action),
     entityType: str(req.query.entityType),
@@ -64,11 +73,12 @@ auditRouter.get('/', async (req, res) => {
   res.json(body);
 });
 
-auditRouter.get('/filters', async (_req, res) => {
+auditRouter.get('/filters', async (req, res) => {
+  const where = scopeWhere(req);
   const [actions, entityTypes, users] = await Promise.all([
-    prisma.auditLog.findMany({ distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' } }),
-    prisma.auditLog.findMany({ distinct: ['entityType'], select: { entityType: true }, orderBy: { entityType: 'asc' } }),
-    prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    prisma.auditLog.findMany({ where, distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' } }),
+    prisma.auditLog.findMany({ where, distinct: ['entityType'], select: { entityType: true }, orderBy: { entityType: 'asc' } }),
+    prisma.user.findMany({ where: { auditLogs: { some: where } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
   ]);
   res.json({ actions: actions.map((a) => a.action), entityTypes: entityTypes.map((e) => e.entityType), users });
 });

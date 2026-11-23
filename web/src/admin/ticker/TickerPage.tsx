@@ -11,6 +11,7 @@ import {
   TICKER_MAX_LENGTH,
   tickerInputSchema,
   type Language,
+  type TargetMode,
   type TickerInput,
   type TickerMessageDto,
 } from '@baladna/shared';
@@ -20,7 +21,8 @@ import { isActive } from '../../player/useNow';
 import { cn } from '../../slides/parts';
 import { toDateTimeInput } from '../announcements/formState';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
-import { ZoneTargetField } from '../ZoneTargetField';
+import { useOrg } from '../org';
+import { TargetField } from '../ZoneTargetField';
 import { useT } from '../i18n';
 
 // --- Formulaire d'un message ---------------------------------------------------
@@ -30,18 +32,20 @@ interface Draft {
   active: boolean;
   startAt: string;
   endAt: string;
-  targetAll: boolean;
+  targetMode: TargetMode;
   zoneIds: string[];
+  organizationIds: string[];
 }
-const emptyDraft = (): Draft => ({ text: '', language: 'fr', active: true, startAt: '', endAt: '', targetAll: true, zoneIds: [] });
+const emptyDraft = (): Draft => ({ text: '', language: 'fr', active: true, startAt: '', endAt: '', targetMode: 'ENTITY', zoneIds: [], organizationIds: [] });
 const fromDto = (m: TickerMessageDto): Draft => ({
   text: m.text,
   language: m.language,
   active: m.active,
   startAt: toDateTimeInput(m.startAt),
   endAt: toDateTimeInput(m.endAt),
-  targetAll: m.targetAll,
+  targetMode: m.targetMode,
   zoneIds: m.zoneIds,
+  organizationIds: m.organizationIds,
 });
 const toIso = (v: string) => (v ? new Date(v).toISOString() : null);
 const toInput = (d: Draft): TickerInput => ({ ...d, startAt: toIso(d.startAt), endAt: toIso(d.endAt) });
@@ -117,7 +121,7 @@ function MessageForm({
           {t('Activé')}
         </label>
       </div>
-      <ZoneTargetField targetAll={draft.targetAll} zoneIds={draft.zoneIds} onChange={set} error={errors.zoneIds} />
+      <TargetField value={draft} onChange={set} perms={['ticker.manage']} errors={errors} />
       <div className="flex gap-2">
         <Button type="submit" loading={saving}>
           {onCancel ? null : <Plus className="size-4" />} {submitLabel}
@@ -167,6 +171,7 @@ export function TickerPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const { t, fmtDate: fmt } = useT();
+  const { can } = useOrg();
   const now = new Date();
 
   const load = useCallback(async () => {
@@ -229,6 +234,7 @@ export function TickerPage() {
         </div>
       </Card>
 
+      {can('ticker.manage') && (
       <Card title={t('Nouveau message')}>
         <MessageForm
           initial={emptyDraft()}
@@ -240,6 +246,7 @@ export function TickerPage() {
           }}
         />
       </Card>
+      )}
 
       <Card title={t('Messages (dans l’ordre de défilement)')}>
         {items === null ? (
@@ -265,10 +272,10 @@ export function TickerPage() {
               ) : (
                 <li key={m.id} className={cn('flex items-center gap-3 py-3', !m.active && 'opacity-60')}>
                   <div className="flex flex-col">
-                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Monter')}>
+                    <button type="button" disabled={i === 0 || !m.can.edit} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Monter')}>
                       <ArrowUp className="size-4" />
                     </button>
-                    <button type="button" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Descendre')}>
+                    <button type="button" disabled={i === items.length - 1 || !m.can.edit} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Descendre')}>
                       <ArrowDown className="size-4" />
                     </button>
                   </div>
@@ -280,6 +287,7 @@ export function TickerPage() {
                     aria-checked={m.active}
                     aria-label={m.active ? t('Désactiver') : t('Activer')}
                     onClick={() => void toggle(m)}
+                    disabled={!m.can.edit}
                     className={cn('relative h-6 w-11 shrink-0 rounded-full transition', m.active ? 'bg-brand' : 'bg-slate-300')}
                   >
                     <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', m.active ? 'start-[22px]' : 'start-0.5')} />
@@ -290,7 +298,8 @@ export function TickerPage() {
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <StateBadge m={m} now={now} />
                       <span className="uppercase">{m.language}</span>
-                      {!m.targetAll && <span>· {t('{n} zone(s)', { n: m.zoneIds.length })}</span>}
+                      {m.targetMode === 'ZONES' && <span>· {t('{n} zone(s)', { n: m.zoneIds.length })}</span>}
+                      {m.targetMode === 'GROUP' && <span className="font-semibold text-indigo-700">· {t('Message de groupe')}</span>}
                       {(m.startAt || m.endAt) && (
                         <span>
                           {m.startAt ? `${t('du {date}', { date: fmt(m.startAt) })} ` : ''}
@@ -300,12 +309,16 @@ export function TickerPage() {
                     </div>
                   </div>
 
-                  <Button variant="ghost" className="px-2.5" title={t('Modifier')} onClick={() => setEditingId(m.id)}>
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" title={t('Supprimer')} onClick={() => remove(m)}>
-                    <Trash2 className="size-4" />
-                  </Button>
+                  {m.can.edit && (
+                    <>
+                      <Button variant="ghost" className="px-2.5" title={t('Modifier')} onClick={() => setEditingId(m.id)}>
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" title={t('Supprimer')} onClick={() => remove(m)}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </>
+                  )}
                 </li>
               ),
             )}

@@ -54,17 +54,23 @@ const constants = readFileSync(join(root, 'shared/src/constants.ts'), 'utf8');
 addLabelObjects(constants);
 add(/label: '([^']+)'/g, constants);
 add(/'([A-ZÉÈÀ«][^']*)'/g, readFileSync(join(root, 'shared/src/schemas.ts'), 'utf8'));
+// Privilèges et rôles système (libellés, descriptions, noms internationaux)
+add(/\b(?:label|description|name): '([^']+)'/g, readFileSync(join(root, 'shared/src/permissions.ts'), 'utf8'));
 
 // Serveur
 for (const f of files(join(root, 'server/src'), ['.ts'])) {
   const s = readFileSync(f, 'utf8');
   add(/\berror(?:Message)?: '([^']+)'/g, s);
   add(/fields: \{ \w+: '([^']+)' \}/g, s);
+  // Refus : forbidden(res, '…') (y compris avec une condition ? '…' : '…')
+  for (const m of s.matchAll(/forbidden\(\s*res,([^;]+?)\);/g)) add(/'([^']+)'/g, m[1]);
+  // Messages renvoyés par les fonctions de vérification : return '…' (phrases uniquement)
+  for (const m of s.matchAll(/return '([^']+ [^']+)'/g)) keys.add(m[1]);
 }
 
 // Faux positifs (identifiants techniques, classes CSS… : pas des textes affichés)
 for (const k of [...keys]) {
-  if (/^[A-Z0-9_]+$/.test(k) || /^text-/.test(k) || ['none', 'Africa/Algiers'].includes(k)) keys.delete(k);
+  if (/^[A-Z0-9_]+$/.test(k) || /^text-/.test(k) || ['none', 'Africa/Algiers', 'attribuer', 'retirer'].includes(k)) keys.delete(k);
 }
 
 if (process.argv.includes('--keys')) {
@@ -84,6 +90,7 @@ let missing = 0;
 for (const lang of ['ar', 'en']) {
   const d = dict(lang);
   const miss = [...keys].filter((k) => !d.has(k) && !/\d+ (caractères|secondes|personnes)|Le code contient|Fichier trop lourd|Compte temporairement/.test(k));
+  // (Les messages contenant un nom ou un nombre sont traduits par motif dans web/src/admin/i18n/index.tsx.)
   missing += miss.length;
   console.log(`[${lang}] ${keys.size - miss.length}/${keys.size} textes traduits${miss.length ? ' — manquants :' : ''}`);
   for (const k of miss) console.log(`   ${JSON.stringify(k)}`);

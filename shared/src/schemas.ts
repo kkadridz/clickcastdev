@@ -3,7 +3,8 @@
  * serveur appliquent exactement les mêmes contrôles.
  */
 import { z } from 'zod';
-import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES, ROLES } from './constants';
+import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+import { TARGET_MODES } from './permissions';
 
 /** Texte facultatif : les chaînes vides deviennent null. */
 const optionalText = (max: number) =>
@@ -19,15 +20,19 @@ const optionalDate = isoDate.nullish().transform((v) => v ?? null);
 const optionalId = z.string().min(1).nullish().transform((v) => v ?? null);
 
 // ---------------------------------------------------------------------
-// Ciblage : tous les écrans, ou certaines zones seulement
+// Ciblage : toute l'entité, certaines zones, ou plusieurs entités (message de groupe)
 // ---------------------------------------------------------------------
 const targetingShape = {
-  targetAll: z.boolean().default(true),
+  targetMode: z.enum(TARGET_MODES).default('ENTITY'),
   zoneIds: z.array(z.string().min(1)).max(100).default([]),
+  /** Message de groupe : autres entités visées */
+  organizationIds: z.array(z.string().min(1)).max(50).default([]),
 };
-function checkTargeting(v: { targetAll: boolean; zoneIds: string[] }, ctx: z.RefinementCtx) {
-  if (!v.targetAll && v.zoneIds.length === 0)
-    ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone (ou « Tous les écrans »)' });
+function checkTargeting(v: { targetMode: string; zoneIds: string[]; organizationIds: string[] }, ctx: z.RefinementCtx) {
+  if (v.targetMode === 'ZONES' && v.zoneIds.length === 0)
+    ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone' });
+  if (v.targetMode === 'GROUP' && v.organizationIds.length === 0)
+    ctx.addIssue({ code: 'custom', path: ['organizationIds'], message: 'Choisissez au moins une autre entité' });
 }
 
 // ---------------------------------------------------------------------
@@ -222,9 +227,25 @@ export const passwordSchema = z
   .regex(/\p{L}/u, 'Au moins une lettre')
   .regex(/\d/, 'Au moins un chiffre');
 
+/** Attribution d'un rôle : entité (null = toutes) et zones (toutes ou certaines). */
+export const assignmentInputSchema = z
+  .object({
+    roleId: z.string().min(1, 'Choisissez un rôle'),
+    organizationId: z.string().min(1).nullable(),
+    allZones: z.boolean().default(true),
+    zoneIds: z.array(z.string().min(1)).max(100).default([]),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.allZones && v.zoneIds.length === 0)
+      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone' });
+    if (!v.organizationId && !v.allZones)
+      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez une entité pour limiter à certaines zones' });
+  });
+export type AssignmentInput = z.input<typeof assignmentInputSchema>;
+
 const userFields = {
   name: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
-  role: z.enum(ROLES),
+  assignments: z.array(assignmentInputSchema).max(50).default([]),
 };
 export const userCreateSchema = z.object({
   ...userFields,
@@ -243,6 +264,36 @@ export const passwordChangeSchema = z.object({
 });
 
 // ---------------------------------------------------------------------
+// Rôles et entités
+// ---------------------------------------------------------------------
+export const roleSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
+    description: optionalText(200),
+    scope: z.enum(['GLOBAL', 'ENTITY']),
+    organizationId: z.string().min(1).nullish().transform((v) => v ?? null),
+    permissions: z.array(z.string().min(1)).max(100),
+  })
+  .superRefine((v, ctx) => {
+    if (v.scope === 'ENTITY' && !v.organizationId)
+      ctx.addIssue({ code: 'custom', path: ['organizationId'], message: 'Choisissez l’entité du rôle' });
+  });
+export type RoleInput = z.input<typeof roleSchema>;
+
+export const organizationSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{2,10}$/, 'Code de 2 à 10 lettres ou chiffres (ex. DZ, QA)'),
+  name: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
+  country: optionalText(60),
+  timezone: z.string().trim().min(1).max(60).default('Africa/Algiers'),
+  active: z.boolean().default(true),
+});
+export type OrganizationInput = z.input<typeof organizationSchema>;
+
+// ---------------------------------------------------------------------
 // Compteur "jours sans accident"
 // ---------------------------------------------------------------------
 export const safetySchema = z.object({
@@ -253,6 +304,8 @@ export const safetySchema = z.object({
 
 export const alertSchema = z.object({
   level: z.enum(ALERT_LEVELS),
+  /** Zones visées ; vide = toute l'entité */
+  zoneIds: z.array(z.string().min(1)).max(100).default([]),
   title: z.string().trim().min(1, 'Titre obligatoire').max(80, '80 caractères maximum'),
   message: z.string().trim().max(300, '300 caractères maximum').default(''),
 });

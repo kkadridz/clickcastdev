@@ -33,6 +33,19 @@ const PATTERNS: Array<[RegExp, Record<Exclude<UiLang, 'fr'>, string>]> = [
   [/^Le code contient (\d+) caractères$/, { en: 'The code has {1} characters', ar: 'يتكون الرمز من {1} أحرف' }],
   [/^Fichier trop lourd \((\d+) Mo maximum\)$/, { en: 'File too large ({1} MB maximum)', ar: 'الملف كبير جداً ({1} ميغابايت كحد أقصى)' }],
   [
+    /^Vous ne pouvez pas attribuer le rôle « (.+) » : il contient des privilèges que vous n’avez pas$/,
+    { en: 'You cannot assign the role “{1}”: it contains privileges you do not have', ar: 'لا يمكنك منح الدور «{1}»: يتضمن صلاحيات لا تملكها' },
+  ],
+  [
+    /^Vous ne pouvez pas retirer le rôle « (.+) » : il contient des privilèges que vous n’avez pas$/,
+    { en: 'You cannot remove the role “{1}”: it contains privileges you do not have', ar: 'لا يمكنك سحب الدور «{1}»: يتضمن صلاحيات لا تملكها' },
+  ],
+  [/^Le rôle « (.+) » est propre à une autre entité$/, { en: 'The role “{1}” belongs to another entity', ar: 'الدور «{1}» خاص بكيان آخر' }],
+  [
+    /^Ce rôle est attribué à (\d+) utilisateur\(s\) : retirez-le d’abord$/,
+    { en: 'This role is assigned to {1} user(s): remove it first', ar: 'هذا الدور ممنوح لـ {1} مستخدم: اسحبه أولاً' },
+  ],
+  [
     /^Compte temporairement bloqué après plusieurs échecs\. Réessayez dans (\d+) min\.$/,
     { en: 'Account temporarily locked after several failed attempts. Try again in {1} min.', ar: 'الحساب مقفل مؤقتاً بعد عدة محاولات فاشلة. أعد المحاولة بعد {1} دقيقة.' },
   ],

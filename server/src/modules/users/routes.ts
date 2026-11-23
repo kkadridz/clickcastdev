@@ -1,39 +1,113 @@
 /**
- * Utilisateurs du back-office (Administrateur uniquement).
+ * Utilisateurs et attributions de rôles (privilège users.manage).
  *
- *  GET  /api/users        liste
- *  POST /api/users        création (nom, e-mail, rôle, mot de passe provisoire)
- *  PUT  /api/users/:id    modification (nom, rôle, actif) + nouveau mot de passe facultatif
+ *  GET  /api/users        comptes ayant un rôle dans l'entité courante (tous les comptes
+ *                         pour qui gère les utilisateurs de toutes les entités)
+ *  POST /api/users        création : nom, e-mail, mot de passe provisoire, attributions
+ *  PUT  /api/users/:id    modification : nom, actif, nouveau mot de passe facultatif, attributions
  *
- * Protections : un administrateur ne peut ni se désactiver ni retirer son
- * propre rôle d'administrateur, et il reste toujours au moins un
- * administrateur actif. Un compte n'est jamais supprimé (l'historique doit
- * garder la trace de ses actions) : on le désactive.
+ * Une attribution = un rôle, une entité (ou toutes) et des zones (toutes ou certaines).
+ *
+ * Règles de sécurité :
+ *  - on ne gère que les attributions des entités où l'on a users.manage sur toutes les zones
+ *    (« toutes les entités » : seulement avec users.manage sur toutes les entités) ;
+ *  - on ne peut pas donner un rôle contenant un privilège qu'on n'a pas soi-même ;
+ *  - un compte n'est jamais supprimé (il est désactivé) : l'historique garde ses actions ;
+ *  - il reste toujours au moins un Super Admin actif, et on ne peut pas se désactiver soi-même.
  */
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { fieldErrors, userCreateSchema, userUpdateSchema, type Role, type UserDto } from '@baladna/shared';
-import type { User } from '../../generated/prisma/client';
+import { fieldErrors, userCreateSchema, userUpdateSchema, type AssignmentInput, type UserDto } from '@baladna/shared';
+import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
+import { forbidden, requireOrg, requirePermission } from '../access/access';
 import { audit } from '../audit/audit';
-import { requireAuth, requireRole } from '../auth/session';
+import { requireAuth } from '../auth/session';
 
-const toDto = (u: User): UserDto => ({
+const include = {
+  assignments: { include: { role: { select: { id: true, key: true, name: true } }, zones: { select: { zoneId: true } } }, orderBy: { createdAt: 'asc' } },
+} satisfies Prisma.UserInclude;
+type Row = Prisma.UserGetPayload<{ include: typeof include }>;
+
+const toDto = (u: Row): UserDto => ({
   id: u.id,
   email: u.email,
   name: u.name,
-  role: u.role as Role,
   active: u.active,
   lockedUntil: u.lockedUntil && u.lockedUntil > new Date() ? u.lockedUntil.toISOString() : null,
   lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
   createdAt: u.createdAt.toISOString(),
+  assignments: u.assignments.map((a) => ({
+    id: a.id,
+    roleId: a.roleId,
+    roleKey: a.role.key,
+    roleName: a.role.name,
+    organizationId: a.organizationId,
+    allZones: a.allZones,
+    zoneIds: a.zones.map((z) => z.zoneId),
+  })),
 });
 
-export const usersRouter = Router();
-usersRouter.use(requireAuth, requireRole('ADMIN'));
+/** L'utilisateur connecté peut-il gérer les attributions de cette entité (null = toutes) ? */
+function managesOrg(req: Request, orgId: string | null) {
+  return orgId === null ? req.access!.canGlobally('users.manage') : req.access!.canWholeOrg('users.manage', orgId);
+}
 
-usersRouter.get('/', async (_req, res) => {
-  const users = await prisma.user.findMany({ orderBy: [{ active: 'desc' }, { name: 'asc' }] });
+/** Message d'erreur si l'attribution ne peut pas être donnée par l'utilisateur connecté, sinon null. */
+async function grantProblem(req: Request, a: AssignmentInput): Promise<string | null> {
+  const access = req.access!;
+  const orgId = a.organizationId ?? null;
+  if (!managesOrg(req, orgId)) return 'Vous ne pouvez pas attribuer de rôle dans cette entité';
+  const role = await prisma.role.findUnique({ where: { id: a.roleId }, include: { permissions: true } });
+  if (!role) return 'Rôle introuvable';
+  if (role.scope === 'ENTITY' && role.organizationId !== orgId) return `Le rôle « ${role.name} » est propre à une autre entité`;
+  if (orgId === null && role.scope !== 'GLOBAL') return 'Seul un rôle multi-entité peut être donné pour toutes les entités';
+  if (orgId && !(await prisma.organization.count({ where: { id: orgId } }))) return 'Entité introuvable';
+  if (orgId && !a.allZones && a.zoneIds?.length) {
+    const ok = await prisma.zone.count({ where: { id: { in: a.zoneIds }, organizationId: orgId } });
+    if (ok !== new Set(a.zoneIds).size) return 'Une zone choisie n’appartient pas à cette entité';
+  }
+  // Plafond : on ne donne pas un privilège qu'on n'a pas soi-même.
+  const mine = orgId === null ? null : access.permissionsIn(orgId);
+  const missing = role.permissions.find((p) =>
+    mine === null ? !access.canGlobally(p.permission as never) : !mine.has(p.permission as never),
+  );
+  if (missing) return `Vous ne pouvez pas attribuer le rôle « ${role.name} » : il contient des privilèges que vous n’avez pas`;
+  return null;
+}
+
+/** Attributions à créer (avec leurs zones). */
+const assignmentRows = (list: AssignmentInput[]) =>
+  list.map((a) => ({
+    roleId: a.roleId,
+    organizationId: a.organizationId ?? null,
+    allZones: a.organizationId ? (a.allZones ?? true) : true,
+    zones: { create: a.organizationId && a.allZones === false ? [...new Set(a.zoneIds ?? [])].map((zoneId) => ({ zoneId })) : [] },
+  }));
+
+async function checkAll(req: Request, res: Response, list: AssignmentInput[]) {
+  for (const a of list) {
+    const problem = await grantProblem(req, a);
+    if (problem) {
+      forbidden(res, problem);
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Nombre de Super Admins actifs (attribution « toutes les entités »). */
+const activeSuperAdmins = () =>
+  prisma.user.count({ where: { active: true, assignments: { some: { organizationId: null, role: { key: 'SUPER_ADMIN' } } } } });
+
+export const usersRouter = Router();
+usersRouter.use(requireAuth, requireOrg, requirePermission('users.manage'));
+
+usersRouter.get('/', async (req, res) => {
+  const where: Prisma.UserWhereInput = req.access!.canGlobally('users.manage')
+    ? {}
+    : { assignments: { some: { OR: [{ organizationId: req.orgId! }, { organizationId: null }] } } };
+  const users = await prisma.user.findMany({ where, include, orderBy: [{ active: 'desc' }, { name: 'asc' }] });
   res.json(users.map(toDto));
 });
 
@@ -43,13 +117,17 @@ usersRouter.post('/', async (req, res) => {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
-  const { name, email, role, password } = parsed.data;
+  const { name, email, password, assignments } = parsed.data;
   if (await prisma.user.findUnique({ where: { email } })) {
     res.status(409).json({ error: 'Cette adresse e-mail est déjà utilisée', fields: { email: 'Adresse déjà utilisée' } });
     return;
   }
-  const user = await prisma.user.create({ data: { name, email, role, passwordHash: await bcrypt.hash(password, 12) } });
-  await audit(req, 'CREATE', 'User', user.id, { name, email, role });
+  if (!(await checkAll(req, res, assignments))) return;
+  const user = await prisma.user.create({
+    data: { name, email, passwordHash: await bcrypt.hash(password, 12), assignments: { create: assignmentRows(assignments) } },
+    include,
+  });
+  await audit(req, 'CREATE', 'User', user.id, { name, email, roles: user.assignments.map((a) => a.role.name) });
   res.status(201).json(toDto(user));
 });
 
@@ -59,38 +137,68 @@ usersRouter.put('/:id', async (req, res) => {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
-  const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+  const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) }, include });
   if (!existing) {
     res.status(404).json({ error: 'Utilisateur introuvable' });
     return;
   }
-  const { name, role, active, password } = parsed.data;
+  const { name, active, password, assignments } = parsed.data;
   const self = existing.id === req.user!.id;
-  if (self && (!active || role !== 'ADMIN')) {
-    res.status(400).json({ error: 'Vous ne pouvez pas vous désactiver ni retirer votre propre rôle d’administrateur' });
-    return;
-  }
-  const losesAdmin = existing.role === 'ADMIN' && existing.active && (role !== 'ADMIN' || !active);
-  if (losesAdmin && (await prisma.user.count({ where: { role: 'ADMIN', active: true } })) <= 1) {
-    res.status(400).json({ error: 'Il doit rester au moins un administrateur actif' });
+  if (self && !active) {
+    res.status(400).json({ error: 'Vous ne pouvez pas désactiver votre propre compte' });
     return;
   }
 
-  const updated = await prisma.user.update({
-    where: { id: existing.id },
-    data: {
-      name,
-      role,
-      active,
-      // Nouveau mot de passe : on débloque aussi le compte.
-      ...(password && { passwordHash: await bcrypt.hash(password, 12), failedLoginCount: 0, lockedUntil: null }),
-    },
+  // Seules les attributions des entités que l'on gère sont remplacées ; les autres sont conservées.
+  const kept = existing.assignments.filter((a) => !managesOrg(req, a.organizationId));
+  const replaced = existing.assignments.filter((a) => managesOrg(req, a.organizationId));
+  const incoming = assignments.filter((a) => managesOrg(req, a.organizationId ?? null));
+  if (incoming.length !== assignments.length) return forbidden(res, 'Vous ne pouvez pas attribuer de rôle dans cette entité');
+  if (!(await checkAll(req, res, incoming))) return;
+  // Retirer une attribution suppose aussi de pouvoir la donner (on ne retire pas un rôle plus fort que le sien).
+  for (const a of replaced) {
+    const stillThere = incoming.some((i) => i.roleId === a.roleId && (i.organizationId ?? null) === a.organizationId);
+    if (!stillThere) {
+      const problem = await grantProblem(req, { roleId: a.roleId, organizationId: a.organizationId, allZones: true, zoneIds: [] });
+      if (problem) return forbidden(res, problem.replace('attribuer', 'retirer'));
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.roleAssignment.deleteMany({ where: { id: { in: replaced.map((a) => a.id) } } });
+    return tx.user.update({
+      where: { id: existing.id },
+      data: {
+        name,
+        active,
+        ...(password && { passwordHash: await bcrypt.hash(password, 12), failedLoginCount: 0, lockedUntil: null }),
+        assignments: { create: assignmentRows(incoming) },
+      },
+      include,
+    });
   });
+  if ((await activeSuperAdmins()) === 0) {
+    // Annulation : on restaure l'état précédent (il doit rester un Super Admin actif).
+    await prisma.$transaction([
+      prisma.roleAssignment.deleteMany({ where: { userId: existing.id, id: { notIn: kept.map((a) => a.id) } } }),
+      prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          active: existing.active,
+          assignments: {
+            create: replaced.map((a) => ({ roleId: a.roleId, organizationId: a.organizationId, allZones: a.allZones, zones: { create: a.zones } })),
+          },
+        },
+      }),
+    ]);
+    res.status(400).json({ error: 'Il doit rester au moins un Super Admin actif' });
+    return;
+  }
   await audit(req, 'UPDATE', 'User', updated.id, {
     name,
-    ...(existing.role !== role && { role: { from: existing.role, to: role } }),
     ...(existing.active !== active && { active }),
     ...(password && { passwordReset: true }),
+    roles: updated.assignments.map((a) => a.role.name),
   });
   res.json(toDto(updated));
 });

@@ -1,8 +1,8 @@
 /**
  * Temps réel du back-office (une seule connexion partagée par toutes les pages).
- * Sert à afficher en direct l'état des écrans et l'alerte urgente.
+ * Sert à afficher en direct l'état des écrans et les alertes urgentes.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { ADMIN_EVENTS, type AlertDto, type ZoneDto } from '@baladna/shared';
 import { api } from '../lib/api';
@@ -28,34 +28,31 @@ export function useAdminEvent<T = void>(event: string, handler: (payload: T) => 
   }, [event, handler]);
 }
 
-/** Alerte urgente en cours (mise à jour en direct). */
-export function useActiveAlert() {
-  const [alert, setAlert] = useState<AlertDto | null | undefined>(undefined);
-  useEffect(() => {
-    let cancelled = false;
-    api<AlertDto | null>('/alerts/active')
-      .then((a) => !cancelled && setAlert(a))
-      .catch(() => !cancelled && setAlert(null));
-    const s = adminSocket();
-    const onAlert = (a: AlertDto | null) => setAlert(a);
-    s.on(ADMIN_EVENTS.alert, onAlert);
-    return () => {
-      cancelled = true;
-      s.off(ADMIN_EVENTS.alert, onAlert);
-    };
+/** Alertes urgentes en cours dans l'entité courante (mises à jour en direct). */
+export function useActiveAlerts() {
+  const [alerts, setAlerts] = useState<AlertDto[] | undefined>(undefined);
+  const reload = useCallback(() => {
+    api<AlertDto[]>('/alerts/active')
+      .then(setAlerts)
+      .catch(() => setAlerts([]));
   }, []);
-  return [alert, setAlert] as const;
+  useEffect(reload, [reload]);
+  useAdminEvent(ADMIN_EVENTS.alert, reload);
+  return { alerts, reload };
 }
 
-/** Liste des zones (rechargeable). */
+/** Zones de l'entité courante (rechargeable). */
 export function useZones() {
   const [zones, setZones] = useState<ZoneDto[] | null>(null);
-  const reload = () =>
-    api<ZoneDto[]>('/zones')
-      .then(setZones)
-      .catch(() => setZones([]));
+  const reload = useCallback(
+    () =>
+      api<ZoneDto[]>('/zones')
+        .then(setZones)
+        .catch(() => setZones([])),
+    [],
+  );
   useEffect(() => {
     void reload();
-  }, []);
+  }, [reload]);
   return { zones, reload };
 }

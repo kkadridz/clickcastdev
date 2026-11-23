@@ -1,8 +1,0 @@
-<!-- Logo PROVISOIRE : remplacez ce fichier par le vrai logo Baladna
-     (même nom de fichier, format SVG ; ou modifiez le chemin dans web/src/player/Header.tsx). -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" width="360" height="96">
-  <circle cx="44" cy="48" r="36" fill="#0b6e4f"/>
-  <path d="M30 56c6-16 22-24 30-22-4 10-14 22-30 22z" fill="#ffffff"/>
-  <path d="M30 56c4-6 10-11 17-14" stroke="#0b6e4f" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-  <text x="96" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="46" font-weight="700" fill="#0b6e4f">baladna</text>
-</svg>

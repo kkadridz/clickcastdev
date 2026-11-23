@@ -4,7 +4,7 @@
  * Trois situations :
  *  - écran non appairé  → affichage du code d'appairage ;
  *  - écran appairé      → affichage du contenu de sa zone (temps réel, hors ligne) ;
- *  - aperçu back-office → /player/?preview=all ou ?preview=<zone>[&pending=1]
+ *  - aperçu back-office → /player/?org=<entité>&preview=all ou ?preview=<zone>[&pending=1]
  *    (contenu d'une zone, avec la session RH, sans appairage).
  *
  * Paramètre de test : /player/?type=EVENT (ou VIDEO) n'affiche que ce type.
@@ -31,7 +31,9 @@ const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | null;
 const onlyType =
   typeFilter && (typeFilter === 'VIDEO' || ANNOUNCEMENT_TYPES.includes(typeFilter)) ? typeFilter : null;
 const preview = params.get('preview');
-const previewQuery = preview ? new URLSearchParams({ zone: preview, pending: params.get('pending') ?? '0' }).toString() : null;
+const previewQuery = preview
+  ? new URLSearchParams({ zone: preview, org: params.get('org') ?? '', pending: params.get('pending') ?? '0' }).toString()
+  : null;
 
 export function PlayerApp() {
   return previewQuery ? <Display source={{ kind: 'preview', query: previewQuery }} preview /> : <PairedPlayer />;

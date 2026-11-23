@@ -29,7 +29,8 @@ import { ImageUpload } from '../ImageUpload';
 import { PublishActions } from '../PublishActions';
 import { SlidePreview } from '../SlidePreview';
 import { Alert, Button, Card, Field, Spinner, inputClass } from '../ui';
-import { ZoneTargetField } from '../ZoneTargetField';
+import { useOrg } from '../org';
+import { TargetField } from '../ZoneTargetField';
 import { BroadcastBadge, StatusBadge } from './badges';
 import { adaptPersonsToType, emptyForm, fromDto, newPerson, toInput, toPreview, type FormState, type PersonForm } from './formState';
 import { PersonFields } from './PersonFields';
@@ -48,6 +49,7 @@ export function FormPage() {
   const isNew = !id;
   const navigate = useNavigate();
   const { t } = useT();
+  const { can } = useOrg();
 
   const [form, setForm] = useState<FormState | null>(isNew ? emptyForm() : null);
   const [original, setOriginal] = useState<ContentDto | null>(null);
@@ -244,7 +246,7 @@ export function FormPage() {
                 <input type="range" min={0} max={10} value={form.priority} onChange={(e) => set({ priority: e.target.value })} className="mt-2 w-full accent-brand" />
               </Field>
               <div className="sm:col-span-2">
-                <ZoneTargetField targetAll={form.targetAll} zoneIds={form.zoneIds} onChange={set} error={err('zoneIds')} />
+                <TargetField value={form} onChange={set} perms={['announcements.edit', 'announcements.publish']} errors={errors} disabled={!!original && !original.can.edit} />
               </div>
             </div>
           </Card>
@@ -264,7 +266,13 @@ export function FormPage() {
             <p className="mt-2 text-xs text-slate-500">{t('L’aperçu se met à jour pendant la saisie.')}</p>
           </Card>
 
-          <PublishActions original={original} saving={saving} onSave={(a) => void save(a)} onDelete={() => void remove()} />
+          <PublishActions
+            original={original}
+            rights={original ? original.can : { edit: can('announcements.edit'), publish: can('announcements.publish'), delete: false }}
+            saving={saving}
+            onSave={(a) => void save(a)}
+            onDelete={() => void remove()}
+          />
         </div>
       </div>
     </div>

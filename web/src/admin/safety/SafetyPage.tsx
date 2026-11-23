@@ -5,17 +5,17 @@
  */
 import { useEffect, useState } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
-import { canPublish, fieldErrors, safetySchema, type SafetyDto } from '@baladna/shared';
+import { fieldErrors, safetySchema, type SafetyDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { toDateInput } from '../announcements/formState';
-import { useUser } from '../auth';
+import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Card, Field, Spinner, inputClass } from '../ui';
 
 export function SafetyPage() {
-  const user = useUser();
   const { t, fmtDate } = useT();
-  const editable = canPublish(user.role);
+  const { org, can } = useOrg();
+  const editable = can('safety.manage');
   const [safety, setSafety] = useState<SafetyDto | null>(null);
   const [form, setForm] = useState({ lastAccidentAt: '', recordDays: '0', visible: true });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -72,7 +72,7 @@ export function SafetyPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">{t('Jours sans accident')}</h1>
+        <h1 className="text-2xl font-bold">{t('Jours sans accident')} · {org.name}</h1>
         <p className="text-sm text-slate-500">{t('Compteur affiché en haut de tous les écrans. Il augmente automatiquement chaque jour à minuit.')}</p>
       </div>
       {message && (
@@ -125,7 +125,7 @@ export function SafetyPage() {
           </Card>
         </>
       ) : (
-        <Alert kind="info">{t('Seuls un Validateur ou un Administrateur peuvent modifier le compteur.')}</Alert>
+        <Alert kind="info">{t('Votre rôle ne permet pas de modifier le compteur.')}</Alert>
       )}
     </div>
   );

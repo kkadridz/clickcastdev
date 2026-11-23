@@ -3,15 +3,18 @@
  */
 import { useState, type FormEvent } from 'react';
 import { KeyRound } from 'lucide-react';
-import { fieldErrors, PASSWORD_MIN_LENGTH, passwordChangeSchema, ROLE_LABELS } from '@baladna/shared';
+import { fieldErrors, PASSWORD_MIN_LENGTH, passwordChangeSchema } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { useUser } from '../auth';
+import { useOrg } from '../org';
+import { RoleName } from '../roles/RoleName';
 import { LanguageSwitcher, useT } from '../i18n';
 import { Alert, Button, Card, Field, inputClass } from '../ui';
 
 export function AccountPage() {
   const user = useUser();
   const { t } = useT();
+  const { orgs } = useOrg();
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -55,8 +58,19 @@ export function AccountPage() {
           <dd className="font-medium">{user.name}</dd>
           <dt className="text-slate-500">{t('Adresse e-mail')}</dt>
           <dd className="font-medium" dir="ltr">{user.email}</dd>
-          <dt className="text-slate-500">{t('Rôle')}</dt>
-          <dd className="font-medium">{t(ROLE_LABELS[user.role])}</dd>
+          <dt className="text-slate-500">{t('Rôles attribués')}</dt>
+          <dd>
+            <ul className="space-y-1">
+              {user.grants.map((g, i) => (
+                <li key={i}>
+                  <RoleName role={{ key: g.roleKey, name: g.roleName }} /> ·{' '}
+                  {g.organizationId ? (orgs.find((o) => o.id === g.organizationId)?.name ?? '?') : t('Toutes les entités')} ·{' '}
+                  {g.allZones ? t('toutes les zones') : t('{n} zone(s)', { n: g.zoneIds.length })}
+                </li>
+              ))}
+              {user.grants.length === 0 && <li className="text-red-600">{t('Aucun rôle')}</li>}
+            </ul>
+          </dd>
           <dt className="text-slate-500">{t('Langue de l’interface')}</dt>
           <dd>
             <LanguageSwitcher className="flex gap-1" />

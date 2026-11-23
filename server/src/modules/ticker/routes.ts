@@ -1,31 +1,35 @@
 /**
- * Bandeau défilant (back-office).
+ * Bandeau défilant (back-office), dans l'entité courante.
  *
- *  GET    /api/ticker            liste, dans l'ordre d'affichage
+ *  GET    /api/ticker            liste (messages de l'entité + messages de groupe qui la visent)
  *  POST   /api/ticker            ajout (en fin de liste)
- *  PUT    /api/ticker/order      nouvel ordre { ids: [...] }
- *  PUT    /api/ticker/:id        modification (texte, langue, activation, dates)
+ *  PUT    /api/ticker/order      nouvel ordre { ids: [...] } (messages de l'entité)
+ *  PUT    /api/ticker/:id        modification (texte, langue, activation, dates, ciblage)
  *  DELETE /api/ticker/:id        suppression
  *
- * Les messages courts du bandeau ne passent pas par le circuit de validation
- * (contrairement aux annonces) : ils sont diffusés dès l'enregistrement.
- * Chaque changement prévient les écrans en temps réel.
+ * Droits : ticker.view pour voir, ticker.manage pour modifier — sur toutes les
+ * zones visées par le message (un utilisateur limité à certaines zones ne gère
+ * que les messages de ses zones). Pas de circuit de validation : les messages
+ * sont diffusés dès l'enregistrement.
  */
-import { Router } from 'express';
-import { fieldErrors, tickerInputSchema, tickerOrderSchema, type Language, type TickerMessageDto } from '@baladna/shared';
+import { Router, type Request, type Response } from 'express';
+import { fieldErrors, tickerInputSchema, tickerOrderSchema, type Access, type Language, type TickerMessageDto } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
+import { forbidden, requireOrg, requirePermission } from '../access/access';
+import { normalizeTarget, targetOf, targetProblem, targetRows, visibleInOrg } from '../access/targeting';
 import { audit } from '../audit/audit';
 import { requireAuth } from '../auth/session';
 
 const include = {
   createdBy: { select: { id: true, name: true } },
   zones: { select: { zoneId: true } },
+  organizations: { select: { organizationId: true } },
 } satisfies Prisma.TickerMessageInclude;
 type Row = Prisma.TickerMessageGetPayload<{ include: typeof include }>;
 
-const toDto = (t: Row): TickerMessageDto => ({
+const toDto = (t: Row, access: Access): TickerMessageDto => ({
   id: t.id,
   text: t.text,
   language: t.language as Language,
@@ -33,52 +37,79 @@ const toDto = (t: Row): TickerMessageDto => ({
   sortOrder: t.sortOrder,
   startAt: t.startAt?.toISOString() ?? null,
   endAt: t.endAt?.toISOString() ?? null,
-  targetAll: t.targetAll,
-  zoneIds: t.zones.map((z) => z.zoneId),
+  ...targetOf(t),
   createdBy: t.createdBy,
   updatedAt: t.updatedAt.toISOString(),
+  can: { edit: access.canActOn('ticker.manage', targetOf(t)) },
 });
 
 const toDate = (v: string | null) => (v ? new Date(v) : null);
 
-/** Zones ciblées (aucune si "tous les écrans") ; null si une zone n'existe pas. */
-async function zoneRows(d: { targetAll: boolean; zoneIds: string[] }) {
-  if (d.targetAll) return [];
-  const ids = [...new Set(d.zoneIds)];
-  if ((await prisma.zone.count({ where: { id: { in: ids } } })) !== ids.length) return null;
-  return ids.map((zoneId) => ({ zoneId }));
+export const tickerRouter = Router();
+tickerRouter.use(requireAuth, requireOrg, requirePermission('ticker.view', 'ticker.manage'));
+
+async function list(req: Request) {
+  const rows = await prisma.tickerMessage.findMany({
+    where: visibleInOrg(req.orgId!),
+    include,
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  });
+  const access = req.access!;
+  return rows.filter((t) => access.canSee('ticker.view', req.orgId!, targetOf(t)) || access.canSee('ticker.manage', req.orgId!, targetOf(t))).map((t) => toDto(t, access));
 }
 
-export const tickerRouter = Router();
-tickerRouter.use(requireAuth);
-
-tickerRouter.get('/', async (_req, res) => {
-  const rows = await prisma.tickerMessage.findMany({ include, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-  res.json(rows.map(toDto));
-});
-
-tickerRouter.post('/', async (req, res) => {
+/** Lit le formulaire et vérifie les droits sur le ciblage ; null si refusé (réponse envoyée). */
+async function prepare(req: Request, res: Response, ownerOrgId: string) {
   const parsed = tickerInputSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
-    return;
+    return null;
   }
-  const d = parsed.data;
-  const zones = await zoneRows(d);
-  if (!zones) {
-    res.status(400).json({ error: 'Une zone choisie n’existe plus', fields: { zoneIds: 'Zone introuvable' } });
-    return;
+  const target = normalizeTarget(ownerOrgId, parsed.data);
+  if (!req.access!.canActOn('ticker.manage', target)) {
+    forbidden(res, 'Vous n’avez pas les droits sur les écrans choisis');
+    return null;
   }
-  const last = await prisma.tickerMessage.aggregate({ _max: { sortOrder: true } });
+  const problem = await targetProblem(target);
+  if (problem) {
+    res.status(400).json({ error: problem });
+    return null;
+  }
+  return { d: parsed.data, target };
+}
+
+async function loadEditable(req: Request, res: Response) {
+  const existing = await prisma.tickerMessage.findFirst({ where: { id: String(req.params.id), ...visibleInOrg(req.orgId!) }, include });
+  if (!existing) {
+    res.status(404).json({ error: 'Message introuvable' });
+    return null;
+  }
+  if (!req.access!.canActOn('ticker.manage', targetOf(existing))) {
+    forbidden(res);
+    return null;
+  }
+  return existing;
+}
+
+tickerRouter.get('/', async (req, res) => {
+  res.json(await list(req));
+});
+
+tickerRouter.post('/', async (req, res) => {
+  const prepared = await prepare(req, res, req.orgId!);
+  if (!prepared) return;
+  const { d, target } = prepared;
+  const last = await prisma.tickerMessage.aggregate({ where: { organizationId: req.orgId! }, _max: { sortOrder: true } });
   const created = await prisma.tickerMessage.create({
     data: {
+      organizationId: target.organizationId,
       text: d.text,
       language: d.language,
       active: d.active,
       startAt: toDate(d.startAt),
       endAt: toDate(d.endAt),
-      targetAll: d.targetAll,
-      zones: { create: zones },
+      targetMode: target.targetMode,
+      ...targetRows(target),
       sortOrder: (last._max.sortOrder ?? -1) + 1,
       createdById: req.user!.id,
     },
@@ -86,7 +117,7 @@ tickerRouter.post('/', async (req, res) => {
   });
   await audit(req, 'CREATE', 'TickerMessage', created.id, { text: created.text });
   notifyPlayers();
-  res.status(201).json(toDto(created));
+  res.status(201).json(toDto(created, req.access!));
 });
 
 // Placée avant "/:id" pour ne pas être confondue avec un identifiant.
@@ -96,34 +127,26 @@ tickerRouter.put('/order', async (req, res) => {
     res.status(400).json({ error: 'Ordre invalide' });
     return;
   }
+  // Seuls les messages de l'entité que l'utilisateur peut gérer sont réordonnés.
+  const own = await prisma.tickerMessage.findMany({ where: { id: { in: parsed.data.ids }, organizationId: req.orgId! }, include });
+  const allowed = new Set(own.filter((t) => req.access!.canActOn('ticker.manage', targetOf(t))).map((t) => t.id));
   await prisma.$transaction(
-    parsed.data.ids.map((id, index) => prisma.tickerMessage.updateMany({ where: { id }, data: { sortOrder: index } })),
+    parsed.data.ids.filter((id) => allowed.has(id)).map((id, index) => prisma.tickerMessage.update({ where: { id }, data: { sortOrder: index } })),
   );
-  await audit(req, 'REORDER', 'TickerMessage', null, { count: parsed.data.ids.length });
+  await audit(req, 'REORDER', 'TickerMessage', null, { count: allowed.size });
   notifyPlayers();
-  const rows = await prisma.tickerMessage.findMany({ include, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-  res.json(rows.map(toDto));
+  res.json(await list(req));
 });
 
 tickerRouter.put('/:id', async (req, res) => {
-  const parsed = tickerInputSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
-    return;
-  }
-  const existing = await prisma.tickerMessage.findUnique({ where: { id: req.params.id } });
-  if (!existing) {
-    res.status(404).json({ error: 'Message introuvable' });
-    return;
-  }
-  const d = parsed.data;
-  const zones = await zoneRows(d);
-  if (!zones) {
-    res.status(400).json({ error: 'Une zone choisie n’existe plus', fields: { zoneIds: 'Zone introuvable' } });
-    return;
-  }
-  const [, updated] = await prisma.$transaction([
+  const existing = await loadEditable(req, res);
+  if (!existing) return;
+  const prepared = await prepare(req, res, existing.organizationId);
+  if (!prepared) return;
+  const { d, target } = prepared;
+  const [, , updated] = await prisma.$transaction([
     prisma.tickerZone.deleteMany({ where: { tickerMessageId: existing.id } }),
+    prisma.tickerOrganization.deleteMany({ where: { tickerMessageId: existing.id } }),
     prisma.tickerMessage.update({
       where: { id: existing.id },
       data: {
@@ -132,27 +155,30 @@ tickerRouter.put('/:id', async (req, res) => {
         active: d.active,
         startAt: toDate(d.startAt),
         endAt: toDate(d.endAt),
-        targetAll: d.targetAll,
-        zones: { create: zones },
+        targetMode: target.targetMode,
+        ...targetRows(target),
       },
       include,
     }),
   ]);
-  await audit(req, existing.active !== updated.active ? (updated.active ? 'ACTIVATE' : 'DEACTIVATE') : 'UPDATE', 'TickerMessage', updated.id, {
-    text: updated.text,
-  });
+  await audit(
+    req,
+    existing.active !== updated.active ? (updated.active ? 'ACTIVATE' : 'DEACTIVATE') : 'UPDATE',
+    'TickerMessage',
+    updated.id,
+    { text: updated.text },
+    undefined,
+    existing.organizationId,
+  );
   notifyPlayers();
-  res.json(toDto(updated));
+  res.json(toDto(updated, req.access!));
 });
 
 tickerRouter.delete('/:id', async (req, res) => {
-  const existing = await prisma.tickerMessage.findUnique({ where: { id: req.params.id } });
-  if (!existing) {
-    res.status(404).json({ error: 'Message introuvable' });
-    return;
-  }
+  const existing = await loadEditable(req, res);
+  if (!existing) return;
   await prisma.tickerMessage.delete({ where: { id: existing.id } });
-  await audit(req, 'DELETE', 'TickerMessage', existing.id, { text: existing.text });
+  await audit(req, 'DELETE', 'TickerMessage', existing.id, { text: existing.text }, undefined, existing.organizationId);
   notifyPlayers();
   res.status(204).end();
 });

@@ -1,6 +1,7 @@
-# Baladna – Affichage dynamique (Digital Signage)
+# Baladna ClickCast — *One click, every screen*
 
-Application web d'affichage dynamique pour les écrans de l'usine, avec un back-office RH.
+Application web d'affichage dynamique (Digital Signage) pour les écrans de l'usine, avec un back-office RH.
+Le nom et le slogan sont définis dans `web/src/brand.ts`.
 
 ## Prérequis
 
@@ -20,7 +21,7 @@ Ouvrez ensuite **http://localhost:5173** dans votre navigateur :
 
 | Adresse | Contenu |
 |---|---|
-| http://localhost:5173/ | Accueil + état du système |
+| http://localhost:5173/ | Page d'entrée : connexion au back-office ou ouverture du lecteur |
 | http://localhost:5173/admin/ | Back-office RH |
 | http://localhost:5173/player/ | Lecteur d'affichage (écrans) |
 
@@ -31,14 +32,16 @@ Au premier `npm run dev`, le fichier `.env` est créé automatiquement à partir
 
 ## Données de démonstration
 
-Au premier lancement, la base est remplie avec des exemples : des annonces des 6 types
-(en français, arabe et anglais), des messages pour le bandeau, des zones et 3 comptes :
+Au premier lancement, la base est remplie avec des exemples : deux entités (Baladna El Djazair,
+Baladna Qatar) et leurs zones, des annonces des 6 types (en français, arabe et anglais), un message
+de groupe diffusé dans les deux entités, des messages pour le bandeau et 4 comptes :
 
 | Compte | Rôle | Mot de passe |
 |---|---|---|
-| admin@demo.local | Administrateur | `Baladna@2026` |
-| rh@demo.local | Éditeur RH | `Baladna@2026` |
-| validateur@demo.local | Validateur | `Baladna@2026` |
+| admin@demo.local | Super Admin (toutes les entités) | `Baladna@2026` |
+| validateur@demo.local | Publisher – Baladna El Djazair | `Baladna@2026` |
+| rh@demo.local | Editor – Baladna El Djazair | `Baladna@2026` |
+| editeur.qatar@demo.local | Editor – Baladna Qatar, zone Production seulement | `Baladna@2026` |
 
 Pour tout effacer et recréer la démo : `npm run db:reset` (⚠️ supprime toutes les données).
 
@@ -49,8 +52,9 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Annonces** : création, modification, suppression ; dates de début/fin, durée à l'écran,
   priorité, langue, image et photos des personnes (compressées automatiquement).
 - **Aperçu en direct** de la diapositive pendant la saisie.
-- **Validation** : un Éditeur RH soumet ses annonces ; un Validateur ou un Administrateur
-  les valide (ou les refuse avec un motif). Seules les annonces validées sont diffusées.
+- **Validation** : sans le privilège « publier sans validation », on soumet à validation ;
+  un Publisher (ou tout rôle ayant « valider ») valide ou refuse avec un motif.
+  Seuls les contenus validés sont diffusés.
 - **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
   dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
 - **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
@@ -59,30 +63,47 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   Les fichiers envoyés mais jamais utilisés sont supprimés automatiquement après 24 h.
 - **Temps réel** : dès qu'un contenu diffusé change, les écrans se mettent à jour
   sans recharger la page.
-- **Écrans et zones** (Administrateur) : appairage par code, nom, emplacement, zone ;
+- **Écrans et zones** : appairage par code, nom, emplacement, zone ;
   supervision en direct (en ligne / hors ligne, dernier signal, résolution, adresse IP) ;
   retrait d'un écran ; création / renommage / suppression des zones ; prévisualisation.
-- **Ciblage** : chaque annonce, vidéo ou message du bandeau va sur « Tous les écrans »
-  ou sur les zones choisies.
-- **Alerte urgente** (tous les rôles) : remplace immédiatement l'affichage de **tous** les
-  écrans jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
+- **Ciblage** : chaque annonce, vidéo ou message du bandeau va sur toute l'entité, sur certaines
+  zones, ou — **message de groupe** — sur plusieurs entités choisies.
+- **Alerte urgente** : remplace immédiatement l'affichage de toute l'entité (par défaut) ou de
+  certaines zones, jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
   rouge le rappelle sur toutes les pages du back-office tant qu'elle est active.
-- **Jours sans accident** : compteur affiché en haut des écrans (calculé chaque jour, même
+- **Jours sans accident** (un compteur par entité) : compteur affiché en haut des écrans (calculé chaque jour, même
   hors ligne), bouton « Déclarer un accident », record, correction manuelle.
-- **Mise en veille planifiée** (Administrateur) : plannings hebdomadaires (plages pouvant passer
+- **Mise en veille planifiée** : plannings hebdomadaires (plages pouvant passer
   minuit), affectés à une zone ou à un écran ; écran noir hors des plages ; une alerte urgente
   réveille l'écran ; état « En veille » dans la supervision.
-- **Utilisateurs et rôles** (Administrateur) : création de comptes, rôle, désactivation,
-  réinitialisation du mot de passe. Chacun peut changer son mot de passe dans « Mon compte ».
-  Les Validateurs voient le nombre de contenus en attente dans le menu.
+- **Historique** : toutes les actions de l'entité (qui, quoi, quand), avec filtres.
+- **Mon compte** : rôles attribués, langue, changement de mot de passe.
 
-  | Rôle | Peut… |
-  |---|---|
-  | Éditeur RH | créer annonces, vidéos, messages ; soumettre à validation ; déclencher une alerte |
-  | Validateur | + valider / refuser, publier directement, compteur sécurité, historique |
-  | Administrateur | + écrans, zones, veille, utilisateurs |
+## Entités, rôles et privilèges
 
-- **Historique** (Administrateur, Validateur) : toutes les actions (qui, quoi, quand), avec filtres.
+- **Entités** (Baladna El Djazair, Baladna Qatar…) : chaque entité a ses zones, écrans, contenus,
+  plannings, compteur sécurité et historique. Un sélecteur en haut du back-office permet de changer
+  d'entité. Les entités se gèrent dans *Entités* (Super Admin).
+- **Rôles** (*Rôles et privilèges*) : un rôle est une liste de privilèges cochés module par module
+  (annonces, vidéos, bandeau, alertes, écrans, zones, veille, sécurité, historique, utilisateurs…).
+  Un rôle est **multi-entité** (utilisable partout) ou **propre à une entité**.
+- **Attributions** (*Utilisateurs*) : chaque compte reçoit un ou plusieurs rôles, chacun pour une
+  entité (ou toutes) et pour **toutes les zones ou certaines seulement** (ex. un Editor limité à la
+  zone Production du Qatar, un Publisher qui ne valide que pour la zone Cantine).
+- **Sécurité** : personne ne peut donner un privilège qu'il n'a pas ; le Super Admin est verrouillé ;
+  il reste toujours au moins un Super Admin actif ; un compte n'est jamais supprimé (désactivé).
+
+| Rôle système | Par défaut |
+|---|---|
+| **Super Admin** | tout, sur toutes les entités (verrouillé) |
+| **Admin** | tout dans son entité (sauf entités et messages de groupe) |
+| **Publisher** | valider / refuser, publier, bandeau, alertes, compteur sécurité, historique |
+| **Editor** | créer annonces et vidéos (soumises à validation), bandeau, alertes |
+| **Device Manager** | écrans, zones, mise en veille (sans toucher aux contenus) |
+| **Viewer** | consultation seule |
+
+Les privilèges des rôles système (sauf Super Admin) sont modifiables, et on peut créer ses propres
+rôles (bouton « Dupliquer » pour partir d'un rôle existant).
 - **Multilingue** : interface en français, arabe (de droite à gauche) et anglais, au choix de
   chaque utilisateur (sélecteur en haut de page). Les contenus affichés sur les écrans ont
   chacun leur propre langue (fr / ar / en).
@@ -108,7 +129,27 @@ Après avoir ajouté ou modifié un texte : `npm run i18n:check` liste les tradu
   contenus en attente de validation compris, sans appairage.
 - Pour tester un seul type d'annonce : `/player/?type=EVENT`
   (types : `NEW_JOINER`, `DAY_OFF`, `PROMOTION`, `IMPORTANT`, `CONGRATS`, `EVENT`, ou `VIDEO`).
-- Logo : remplacez le fichier provisoire `web/public/logo-baladna.svg` par le vrai logo.
+- Logo et charte graphique : voir la section « Charte graphique » ci-dessous.
+
+## Charte graphique
+
+- Logo officiel : `web/public/logo-baladna.png` (fond transparent). L'original reçu est
+  conservé dans `docs/charte/logo-baladna-original.png`. Pour changer de logo, remplacez
+  simplement le fichier PNG (même nom).
+- Couleurs (relevées sur le logo), définies une seule fois dans `web/src/styles.css` :
+
+  | Rôle | Classe Tailwind | Code |
+  |---|---|---|
+  | Rouge Baladna (principal) | `brand` | `#97262c` |
+  | Rouge foncé | `brand-dark` | `#6b1a1f` |
+  | Rouge très foncé (fonds) | `brand-darker` | `#4a1215` |
+  | Or (liserés, accents) | `gold` | `#f2c691` |
+  | Or clair (textes sur rouge) | `gold-light` | `#f8e6cc` |
+  | Or foncé | `gold-dark` | `#c9924f` |
+
+- Police : Cairo (latin + arabe).
+- Le vert reste réservé aux états « positifs » (validé, en ligne, jours sans accident) et le
+  rouge vif aux alertes : ce sont des codes de signalisation, pas des couleurs de marque.
 
 ## Tester avec de vrais écrans (version compilée)
 

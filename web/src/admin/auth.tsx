@@ -1,8 +1,8 @@
 /**
- * Session du back-office : sait qui est connecté et fournit login / logout.
+ * Session du back-office : sait qui est connecté, avec quels droits, et fournit login / logout.
  */
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { AuthUser, LoginInput } from '@baladna/shared';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Access, type AuthUser, type LoginInput } from '@baladna/shared';
 import { api, setUnauthorizedHandler } from '../lib/api';
 
 interface AuthState {
@@ -10,6 +10,8 @@ interface AuthState {
   user: AuthUser | null | undefined;
   login: (input: LoginInput) => Promise<void>;
   logout: () => Promise<void>;
+  /** Recharge l'utilisateur et ses droits (après modification de ses rôles). */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -17,14 +19,16 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined);
 
+  const refresh = useCallback(async () => {
+    setUser(await api<AuthUser>('/auth/me').catch(() => null));
+  }, []);
+
   useEffect(() => {
-    api<AuthUser>('/auth/me')
-      .then(setUser)
-      .catch(() => setUser(null));
+    void refresh();
     // Session expirée pendant l'utilisation → retour à l'écran de connexion.
     setUnauthorizedHandler(() => setUser(null));
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [refresh]);
 
   const login = useCallback(async (input: LoginInput) => {
     setUser(await api<AuthUser>('/auth/login', { method: 'POST', body: input }));
@@ -35,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, login, logout, refresh }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {
@@ -49,4 +53,10 @@ export function useUser(): AuthUser {
   const { user } = useAuth();
   if (!user) throw new Error('Aucun utilisateur connecté');
   return user;
+}
+
+/** Droits de l'utilisateur connecté (même calcul que le serveur). */
+export function useAccess(): Access {
+  const user = useUser();
+  return useMemo(() => new Access(user.grants), [user.grants]);
 }

@@ -16,7 +16,8 @@ import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
 import { audit } from '../audit/audit';
-import { requireAuth, requireRole } from '../auth/session';
+import { requireOrg, requirePermission } from '../access/access';
+import { requireAuth } from '../auth/session';
 
 const include = {
   rules: { orderBy: [{ dayOfWeek: 'asc' }, { onTime: 'asc' }] },
@@ -26,6 +27,7 @@ type Row = Prisma.SleepScheduleGetPayload<{ include: typeof include }>;
 
 const toDto = (s: Row): SleepScheduleDto => ({
   id: s.id,
+  organizationId: s.organizationId,
   name: s.name,
   rules: s.rules.map((r) => ({ dayOfWeek: r.dayOfWeek, onTime: r.onTime, offTime: r.offTime })),
   zoneCount: s._count.zones,
@@ -33,44 +35,45 @@ const toDto = (s: Row): SleepScheduleDto => ({
 });
 
 export const schedulesRouter = Router();
-schedulesRouter.use(requireAuth);
+schedulesRouter.use(requireAuth, requireOrg);
 
-schedulesRouter.get('/', async (_req, res) => {
-  const rows = await prisma.sleepSchedule.findMany({ include, orderBy: { name: 'asc' } });
+// Liste : utile à tous ceux qui gèrent écrans, zones ou plannings de l'entité.
+schedulesRouter.get('/', requirePermission('schedules.manage', 'screens.manage', 'zones.manage', 'screens.view'), async (req, res) => {
+  const rows = await prisma.sleepSchedule.findMany({ where: { organizationId: req.orgId! }, include, orderBy: { name: 'asc' } });
   res.json(rows.map(toDto));
 });
 
-schedulesRouter.post('/', requireRole('ADMIN'), async (req, res) => {
+schedulesRouter.post('/', requirePermission('schedules.manage'), async (req, res) => {
   const parsed = sleepScheduleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
-  if (await prisma.sleepSchedule.findUnique({ where: { name: parsed.data.name } })) {
+  if (await prisma.sleepSchedule.findFirst({ where: { organizationId: req.orgId!, name: parsed.data.name } })) {
     res.status(409).json({ error: 'Ce nom de planning existe déjà', fields: { name: 'Nom déjà utilisé' } });
     return;
   }
   const created = await prisma.sleepSchedule.create({
-    data: { name: parsed.data.name, rules: { create: parsed.data.rules } },
+    data: { organizationId: req.orgId!, name: parsed.data.name, rules: { create: parsed.data.rules } },
     include,
   });
   await audit(req, 'CREATE', 'SleepSchedule', created.id, { name: created.name, rules: parsed.data.rules.length });
   res.status(201).json(toDto(created));
 });
 
-schedulesRouter.put('/:id', requireRole('ADMIN'), async (req, res) => {
+schedulesRouter.put('/:id', requirePermission('schedules.manage'), async (req, res) => {
   const parsed = sleepScheduleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
   const id = String(req.params.id);
-  const clash = await prisma.sleepSchedule.findUnique({ where: { name: parsed.data.name } });
+  const clash = await prisma.sleepSchedule.findFirst({ where: { organizationId: req.orgId!, name: parsed.data.name } });
   if (clash && clash.id !== id) {
     res.status(409).json({ error: 'Ce nom de planning existe déjà', fields: { name: 'Nom déjà utilisé' } });
     return;
   }
-  if (!(await prisma.sleepSchedule.findUnique({ where: { id } }))) {
+  if (!(await prisma.sleepSchedule.findFirst({ where: { id, organizationId: req.orgId! } }))) {
     res.status(404).json({ error: 'Planning introuvable' });
     return;
   }
@@ -87,8 +90,8 @@ schedulesRouter.put('/:id', requireRole('ADMIN'), async (req, res) => {
   res.json(toDto(updated));
 });
 
-schedulesRouter.delete('/:id', requireRole('ADMIN'), async (req, res) => {
-  const existing = await prisma.sleepSchedule.findUnique({ where: { id: String(req.params.id) } });
+schedulesRouter.delete('/:id', requirePermission('schedules.manage'), async (req, res) => {
+  const existing = await prisma.sleepSchedule.findFirst({ where: { id: String(req.params.id), organizationId: req.orgId! } });
   if (!existing) {
     res.status(404).json({ error: 'Planning introuvable' });
     return;

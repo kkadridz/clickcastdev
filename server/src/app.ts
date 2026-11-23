@@ -11,6 +11,8 @@ import { config } from './config';
 import { prisma } from './db';
 import { alertsRouter } from './modules/alerts/routes';
 import { auditRouter } from './modules/audit/routes';
+import { organizationsRouter } from './modules/organizations/routes';
+import { rolesRouter } from './modules/roles/routes';
 import { safetyRouter } from './modules/safety/routes';
 import { schedulesRouter } from './modules/schedules/routes';
 import { usersRouter } from './modules/users/routes';
@@ -74,6 +76,8 @@ export function createApp() {
   api.use('/audit', auditRouter);
   api.use('/safety', safetyRouter);
   api.use('/schedules', schedulesRouter);
+  api.use('/roles', rolesRouter);
+  api.use('/organizations', organizationsRouter);
 
   // Toute autre route /api inconnue → 404 en JSON.
   api.use((_req, res) => {

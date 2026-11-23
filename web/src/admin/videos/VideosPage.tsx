@@ -4,17 +4,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { Check, CircleAlert, Clapperboard, LoaderCircle, Pencil, Plus, Trash2, VolumeX, Volume2, X } from 'lucide-react';
-import { canPublish, type ContentDto } from '@baladna/shared';
+import type { ContentDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { BroadcastBadge, StatusBadge } from '../announcements/badges';
-import { useUser } from '../auth';
+import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass } from '../ui';
 import { formatDuration } from './VideoUpload';
 
 
 export function VideosPage() {
-  const user = useUser();
+  const { can } = useOrg();
   const { t, fmtDate: fmt } = useT();
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,7 +57,6 @@ export function VideosPage() {
     }
   }
 
-  const validator = canPublish(user.role);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -66,9 +65,11 @@ export function VideosPage() {
           <h1 className="text-2xl font-bold">{t('Vidéos')}</h1>
           <p className="text-sm text-slate-500">{t('Les vidéos validées s’intercalent dans la rotation des annonces, lues sans son par défaut.')}</p>
         </div>
-        <Link to="/videos/nouvelle" className={buttonClass('primary')}>
-          <Plus className="size-4" /> {t('Ajouter une vidéo')}
-        </Link>
+        {(can('videos.edit') || can('videos.publish')) && (
+          <Link to="/videos/nouvelle" className={buttonClass('primary')}>
+            <Plus className="size-4" /> {t('Ajouter une vidéo')}
+          </Link>
+        )}
       </div>
 
       {message && (
@@ -116,13 +117,14 @@ export function VideosPage() {
                 <div className="flex flex-wrap gap-1.5">
                   <StatusBadge status={v.status} />
                   <BroadcastBadge content={v} />
+                  {v.targetMode === 'GROUP' && <span className="text-xs font-semibold text-indigo-700">{t('Message de groupe')}</span>}
                 </div>
                 <p className="text-xs text-slate-500">
                   {t('Du {date}', { date: fmt(v.startAt) })} {v.endAt ? t('au {date}', { date: fmt(v.endAt) }) : `· ${t('sans date de fin')}`} · {t('priorité {n}', { n: v.priority })}
                 </p>
                 {v.status === 'REJECTED' && v.rejectionReason && <p className="text-xs text-red-700">{t('Motif :')} {v.rejectionReason}</p>}
                 <div className="flex justify-end gap-1 pt-1">
-                  {validator && v.status === 'PENDING' && (
+                  {v.can.approve && v.status === 'PENDING' && (
                     <>
                       <Button variant="success" className="px-2.5" onClick={() => void run(() => api(`/contents/${v.id}/approve`, { method: 'POST' }), t('« {title} » est validée.', { title: v.title }))}>
                         <Check className="size-4" /> {t('Valider')}
@@ -143,7 +145,7 @@ export function VideosPage() {
                   <Link to={`/videos/${v.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                     <Pencil className="size-4" />
                   </Link>
-                  {(validator || v.status !== 'APPROVED') && (
+                  {v.can.delete && (
                     <Button
                       variant="ghost"
                       className="px-2.5 text-red-600 hover:bg-red-50"

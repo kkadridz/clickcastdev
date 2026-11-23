@@ -11,13 +11,11 @@ export function PairingScreen({ code, expiresAt }: { code: string; expiresAt: st
   const countdown = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-brand to-brand-dark text-white">
-      <div className="rounded-[2.5rem] bg-white px-14 py-8 shadow-2xl">
-        <img src="/logo-baladna.svg" alt="Baladna" className="h-24" />
-      </div>
+    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,var(--color-brand)_0%,var(--color-brand-darker)_100%)] text-white">
+      <img src="/logo-baladna.png" alt="Baladna" className="h-44 drop-shadow-2xl" />
 
       <div className="mt-14 flex items-center gap-5 text-5xl font-bold">
-        <MonitorSmartphone className="size-14" /> Nouvel écran à associer
+        <MonitorSmartphone className="size-14 text-gold" /> Nouvel écran à associer
       </div>
       <div dir="rtl" lang="ar" className="mt-3 text-4xl opacity-80">
         شاشة جديدة في انتظار الربط
@@ -27,7 +25,7 @@ export function PairingScreen({ code, expiresAt }: { code: string; expiresAt: st
         {code.split('').map((char, i) => (
           <span
             key={i}
-            className="flex h-44 w-36 items-center justify-center rounded-3xl bg-white text-[120px] font-extrabold text-brand-dark shadow-2xl"
+            className="flex h-44 w-36 items-center justify-center rounded-3xl border-4 border-gold bg-white text-[120px] font-extrabold text-brand shadow-2xl"
           >
             {char}
           </span>

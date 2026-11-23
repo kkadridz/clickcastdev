@@ -13,6 +13,7 @@ import {
   type Language,
   type MediaInfoDto,
   type SaveAction,
+  type TargetMode,
   type VideoInput,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
@@ -20,7 +21,8 @@ import { emptyForm, toDateTimeInput } from '../announcements/formState';
 import { BroadcastBadge, StatusBadge } from '../announcements/badges';
 import { useT } from '../i18n';
 import { PublishActions } from '../PublishActions';
-import { ZoneTargetField } from '../ZoneTargetField';
+import { useOrg } from '../org';
+import { TargetField } from '../ZoneTargetField';
 import { Alert, Card, Field, Spinner, inputClass } from '../ui';
 import { VideoUpload } from './VideoUpload';
 
@@ -32,8 +34,9 @@ interface VideoForm {
   endAt: string;
   priority: string;
   muted: boolean;
-  targetAll: boolean;
+  targetMode: TargetMode;
   zoneIds: string[];
+  organizationIds: string[];
 }
 
 const newForm = (): VideoForm => ({
@@ -44,8 +47,9 @@ const newForm = (): VideoForm => ({
   endAt: '',
   priority: '0',
   muted: true,
-  targetAll: true,
+  targetMode: 'ENTITY',
   zoneIds: [],
+  organizationIds: [],
 });
 
 const toIso = (v: string) => {
@@ -58,6 +62,7 @@ export function VideoFormPage() {
   const isNew = !id;
   const navigate = useNavigate();
   const { t } = useT();
+  const { can } = useOrg();
   const [form, setForm] = useState<VideoForm | null>(isNew ? newForm() : null);
   const [original, setOriginal] = useState<ContentDto | null>(null);
   const [mediaInfo, setMediaInfo] = useState<MediaInfoDto | null>(null);
@@ -78,8 +83,9 @@ export function VideoFormPage() {
           endAt: toDateTimeInput(c.endAt),
           priority: String(c.priority),
           muted: c.muted,
-          targetAll: c.targetAll,
+          targetMode: c.targetMode,
           zoneIds: c.zoneIds,
+          organizationIds: c.organizationIds,
         });
       })
       .catch((err) => setMessage(err instanceof ApiError ? err.message : 'Chargement impossible'));
@@ -100,8 +106,9 @@ export function VideoFormPage() {
       endAt: toIso(form.endAt),
       priority: Number(form.priority),
       muted: form.muted,
-      targetAll: form.targetAll,
+      targetMode: form.targetMode,
       zoneIds: form.zoneIds,
+      organizationIds: form.organizationIds,
       action,
     };
     const parsed = videoInputSchema.safeParse(input);
@@ -219,7 +226,7 @@ export function VideoFormPage() {
               </Field>
             </div>
             <div className="mt-4">
-              <ZoneTargetField targetAll={form.targetAll} zoneIds={form.zoneIds} onChange={set} error={errors.zoneIds} />
+              <TargetField value={form} onChange={set} perms={['videos.edit', 'videos.publish']} errors={errors} disabled={!!original && !original.can.edit} />
             </div>
             <p className="mt-3 text-xs text-slate-500">{t('La vidéo est lue en entier à chaque passage, puis la rotation continue.')}</p>
           </Card>
@@ -228,6 +235,7 @@ export function VideoFormPage() {
         <div className="lg:sticky lg:top-6 lg:self-start">
           <PublishActions
             original={original}
+            rights={original ? original.can : { edit: can('videos.edit'), publish: can('videos.publish'), delete: false }}
             saving={saving}
             onSave={(a) => void save(a)}
             onDelete={() => void remove()}

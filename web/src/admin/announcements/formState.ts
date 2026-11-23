@@ -12,6 +12,7 @@ import type {
   Language,
   PlayerContent,
   SaveAction,
+  TargetMode,
 } from '@baladna/shared';
 
 export interface PersonForm {
@@ -45,9 +46,10 @@ export interface FormState {
   offTo: string;
   congratsCategory: CongratsCategory | '';
   persons: PersonForm[];
-  /** Ciblage : tous les écrans, ou certaines zones. */
-  targetAll: boolean;
+  /** Ciblage : toute l'entité, certaines zones, ou plusieurs entités (groupe). */
+  targetMode: TargetMode;
   zoneIds: string[];
+  organizationIds: string[];
 }
 
 // --- Dates ---------------------------------------------------------------
@@ -104,8 +106,9 @@ export function emptyForm(): FormState {
     offTo: '',
     congratsCategory: '',
     persons: [],
-    targetAll: true,
+    targetMode: 'ENTITY',
     zoneIds: [],
+    organizationIds: [],
   };
 }
 
@@ -125,8 +128,9 @@ export function fromDto(c: ContentDto): FormState {
     offFrom: toDateInput(c.offFrom),
     offTo: toDateInput(c.offTo),
     congratsCategory: c.congratsCategory ?? '',
-    targetAll: c.targetAll,
+    targetMode: c.targetMode,
     zoneIds: c.zoneIds,
+    organizationIds: c.organizationIds,
     persons: c.persons.map((p) => ({
       key: `p${++keySeq}`,
       fullName: p.fullName,
@@ -178,8 +182,9 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
       arrivalDate: fromDateInput(p.arrivalDate),
       message: p.message,
     })),
-    targetAll: s.targetAll,
+    targetMode: s.targetMode,
     zoneIds: s.zoneIds,
+    organizationIds: s.organizationIds,
     action,
   };
 }

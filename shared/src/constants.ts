@@ -5,17 +5,6 @@
  * texte. Ces listes font foi et seront utilisées par les validations Zod.
  */
 
-/** Rôles des utilisateurs du back-office. */
-export const ROLES = ['ADMIN', 'EDITOR', 'VALIDATOR'] as const;
-export type Role = (typeof ROLES)[number];
-export const ROLE_LABELS: Record<Role, string> = {
-  ADMIN: 'Administrateur',
-  EDITOR: 'Éditeur RH',
-  VALIDATOR: 'Validateur',
-};
-/** Peut publier directement et valider/refuser les annonces des autres. */
-export const canPublish = (role: Role) => role === 'ADMIN' || role === 'VALIDATOR';
-
 /** Langues d'affichage. L'arabe s'affiche de droite à gauche. */
 export const LANGUAGES = ['fr', 'ar', 'en'] as const;
 export type Language = (typeof LANGUAGES)[number];

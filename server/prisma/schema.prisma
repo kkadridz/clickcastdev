@@ -4,9 +4,15 @@
 // En local : SQLite. Pour passer à PostgreSQL dans le cloud, changer
 // "provider" ci-dessous et DATABASE_URL dans le fichier .env.
 //
-// SQLite ne gère pas les "enums" : les champs à valeurs fixes (rôle,
-// statut, type…) sont stockés en texte. Les valeurs autorisées sont
-// définies dans shared/src/constants.ts et contrôlées par le code.
+// SQLite ne gère pas les "enums" : les champs à valeurs fixes (statut,
+// type…) sont stockés en texte. Les valeurs autorisées sont définies dans
+// shared/src/ et contrôlées par le code.
+//
+// Organisation multi-entités :
+//   Organization (entité : Baladna El Djazair, Baladna Qatar…)
+//     └── Zone → Screen
+// Les droits : Role (privilèges) attribué à un User par RoleAssignment,
+// pour une entité (ou toutes) et pour toutes ses zones (ou certaines).
 // =====================================================================
 
 generator client {
@@ -19,7 +25,38 @@ datasource db {
 }
 
 // ---------------------------------------------------------------------
-// Utilisateurs et traçabilité
+// Entités (filiales / sites)
+// ---------------------------------------------------------------------
+
+/// Entité : Baladna El Djazair, Baladna Qatar… (appelée « Organization » dans le code)
+model Organization {
+  id        String   @id @default(cuid())
+  /// Code court : DZ, QA…
+  code      String   @unique
+  name      String   @unique
+  country   String?
+  /// Fuseau horaire du site (information ; les écrans utilisent l'heure du mini PC)
+  timezone  String   @default("Africa/Algiers")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  zones          Zone[]
+  screens        Screen[]
+  contents       Content[]             @relation("ContentOwner")
+  groupContents  ContentOrganization[]
+  tickerMessages TickerMessage[]       @relation("TickerOwner")
+  groupTicker    TickerOrganization[]
+  alerts         EmergencyAlert[]
+  schedules      SleepSchedule[]
+  safety         SafetyCounter?
+  roles          Role[]
+  assignments    RoleAssignment[]
+  auditLogs      AuditLog[]
+}
+
+// ---------------------------------------------------------------------
+// Utilisateurs, rôles et privilèges
 // ---------------------------------------------------------------------
 
 model User {
@@ -27,8 +64,6 @@ model User {
   email            String    @unique
   name             String
   passwordHash     String
-  /// ADMIN | EDITOR | VALIDATOR
-  role             String    @default("EDITOR")
   active           Boolean   @default(true)
   /// Limitation des tentatives de connexion
   failedLoginCount Int       @default(0)
@@ -37,6 +72,7 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
+  assignments       RoleAssignment[]
   createdContents   Content[]        @relation("ContentCreatedBy")
   validatedContents Content[]        @relation("ContentValidatedBy")
   tickerMessages    TickerMessage[]
@@ -46,23 +82,82 @@ model User {
   alertsCleared     EmergencyAlert[] @relation("AlertClearedBy")
 }
 
+/// Rôle : un ensemble de privilèges (voir shared/src/permissions.ts).
+model Role {
+  id             String           @id @default(cuid())
+  /// Rôles système : SUPER_ADMIN, ADMIN, PUBLISHER, EDITOR, VIEWER, DEVICE_MANAGER (null = rôle personnalisé)
+  key            String?          @unique
+  name           String
+  description    String?
+  /// GLOBAL (utilisable dans toutes les entités) | ENTITY (propre à une entité)
+  scope          String           @default("GLOBAL")
+  organizationId String?
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Rôle verrouillé (Super Admin) : ses privilèges ne peuvent pas être modifiés
+  locked         Boolean          @default(false)
+  permissions    RolePermission[]
+  assignments    RoleAssignment[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+model RolePermission {
+  roleId     String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// Ex. announcements.approve
+  permission String
+
+  @@id([roleId, permission])
+}
+
+/// Attribution d'un rôle à un utilisateur, pour une entité (ou toutes) et des zones (ou toutes).
+model RoleAssignment {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId         String
+  role           Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// null = toutes les entités (rôles GLOBAL uniquement)
+  organizationId String?
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// false = seulement les zones de AssignmentZone
+  allZones       Boolean          @default(true)
+  zones          AssignmentZone[]
+  createdAt      DateTime         @default(now())
+
+  @@index([userId])
+}
+
+model AssignmentZone {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  zoneId       String
+  zone         Zone           @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, zoneId])
+}
+
 /// Historique des actions : qui a fait quoi et quand.
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id             String        @id @default(cuid())
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Entité concernée (null = action générale : connexion, rôles…)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   /// CREATE, UPDATE, DELETE, SUBMIT, APPROVE, REJECT, PUBLISH, ALERT_ON…
-  action     String
+  action         String
   /// Content, TickerMessage, Screen…
-  entityType String
-  entityId   String?
+  entityType     String
+  entityId       String?
   /// Détails au format JSON (texte)
-  details    String?
-  ipAddress  String?
-  createdAt  DateTime @default(now())
+  details        String?
+  ipAddress      String?
+  createdAt      DateTime      @default(now())
 
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([organizationId, createdAt])
 }
 
 // ---------------------------------------------------------------------
@@ -70,24 +165,27 @@ model AuditLog {
 // ---------------------------------------------------------------------
 
 model Content {
-  id          String    @id @default(cuid())
+  id             String       @id @default(cuid())
+  /// Entité propriétaire
+  organizationId String
+  organization   Organization @relation("ContentOwner", fields: [organizationId], references: [id], onDelete: Cascade)
   /// ANNOUNCEMENT | VIDEO
-  kind        String
+  kind           String
   /// Pour les annonces : NEW_JOINER | DAY_OFF | PROMOTION | IMPORTANT | CONGRATS | EVENT
-  type        String?
-  title       String
-  body        String    @default("")
+  type           String?
+  title          String
+  body           String       @default("")
   /// fr | ar | en
-  language    String    @default("fr")
+  language       String       @default("fr")
   /// Période d'affichage (fin facultative = sans limite)
-  startAt     DateTime
-  endAt       DateTime?
-  /// Durée à l'écran en secondes (ignorée pour les vidéos : durée réelle)
-  durationSec Int       @default(10)
-  /// Plus la valeur est haute, plus le contenu passe souvent / en premier
-  priority    Int       @default(0)
-  /// true = tous les écrans ; false = seulement les zones de ContentZone
-  targetAll   Boolean   @default(true)
+  startAt        DateTime
+  endAt          DateTime?
+  /// Durée à l'écran en secondes (vidéos : durée réelle)
+  durationSec    Int          @default(10)
+  /// Plus la valeur est haute, plus le contenu passe en premier
+  priority       Int          @default(0)
+  /// Ciblage : ENTITY (tous les écrans de l'entité) | ZONES (ContentZone) | GROUP (toutes les entités de ContentOrganization)
+  targetMode     String       @default("ENTITY")
 
   // --- Circuit de validation ---
   /// DRAFT | PENDING | APPROVED | REJECTED | ARCHIVED
@@ -108,26 +206,23 @@ model Content {
   muted   Boolean    @default(true)
 
   // --- Champs propres à certains types d'annonce ---
-  /// EVENT : date/heure et lieu
   eventAt          DateTime?
   eventLocation    String?
-  /// DAY_OFF : période de congé
   offFrom          DateTime?
   offTo            DateTime?
-  /// CONGRATS : BIRTH | WEDDING | ACHIEVEMENT | SENIORITY | OTHER
   congratsCategory String?
 
-  persons ContentPerson[]
-  zones   ContentZone[]
+  persons       ContentPerson[]
+  zones         ContentZone[]
+  organizations ContentOrganization[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([status, startAt, endAt])
+  @@index([organizationId, status, startAt, endAt])
 }
 
 /// Personne citée dans une annonce (nouveaux arrivants, promotion, félicitations).
-/// Plusieurs personnes possibles pour regrouper les nouveaux arrivants.
 model ContentPerson {
   id          String     @id @default(cuid())
   contentId   String
@@ -136,7 +231,6 @@ model ContentPerson {
   photoId     String?
   photo       MediaFile? @relation("PersonPhoto", fields: [photoId], references: [id], onDelete: SetNull)
   jobTitle    String?
-  /// PROMOTION : nouveau poste
   newJobTitle String?
   department  String?
   arrivalDate DateTime?
@@ -144,7 +238,7 @@ model ContentPerson {
   sortOrder   Int        @default(0)
 }
 
-/// Ciblage d'un contenu sur une ou plusieurs zones.
+/// Ciblage d'un contenu sur des zones (mode ZONES).
 model ContentZone {
   contentId String
   content   Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
@@ -154,24 +248,38 @@ model ContentZone {
   @@id([contentId, zoneId])
 }
 
+/// Message de groupe : entités où le contenu est diffusé (mode GROUP).
+model ContentOrganization {
+  contentId      String
+  content        Content      @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, organizationId])
+}
+
 // ---------------------------------------------------------------------
 // Bandeau défilant
 // ---------------------------------------------------------------------
 
 model TickerMessage {
-  id          String       @id @default(cuid())
-  text        String
-  language    String       @default("fr")
-  sortOrder   Int          @default(0)
-  active      Boolean      @default(true)
-  startAt     DateTime?
-  endAt       DateTime?
-  targetAll   Boolean      @default(true)
-  createdById String?
-  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  zones       TickerZone[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation("TickerOwner", fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  language       String               @default("fr")
+  sortOrder      Int                  @default(0)
+  active         Boolean              @default(true)
+  startAt        DateTime?
+  endAt          DateTime?
+  /// ENTITY | ZONES | GROUP (comme les contenus)
+  targetMode     String               @default("ENTITY")
+  createdById    String?
+  createdBy      User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  zones          TickerZone[]
+  organizations  TickerOrganization[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 }
 
 model TickerZone {
@@ -181,6 +289,15 @@ model TickerZone {
   zone            Zone          @relation(fields: [zoneId], references: [id], onDelete: Cascade)
 
   @@id([tickerMessageId, zoneId])
+}
+
+model TickerOrganization {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, organizationId])
 }
 
 // ---------------------------------------------------------------------
@@ -219,21 +336,30 @@ model MediaFile {
 // ---------------------------------------------------------------------
 
 model Zone {
-  id              String          @id @default(cuid())
-  /// ex. Production, Cantine, Entrée, Bureaux
-  name            String          @unique
+  id              String           @id @default(cuid())
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// ex. Production, Cantine, Entrée, Bureaux (unique dans une entité)
+  name            String
   description     String?
   sleepScheduleId String?
-  sleepSchedule   SleepSchedule?  @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
+  sleepSchedule   SleepSchedule?   @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
   screens         Screen[]
   contents        ContentZone[]
   tickerMessages  TickerZone[]
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  assignments     AssignmentZone[]
+  alerts          AlertZone[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([organizationId, name])
 }
 
 model Screen {
   id               String         @id @default(cuid())
+  /// Entité de l'écran (null tant qu'il n'est pas appairé)
+  organizationId   String?
+  organization     Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name             String
   location         String?
   zoneId           String?
@@ -259,13 +385,17 @@ model Screen {
 
 /// Planning de mise en veille (écran noir hors des plages d'allumage).
 model SleepSchedule {
-  id        String      @id @default(cuid())
-  name      String      @unique
-  rules     SleepRule[]
-  zones     Zone[]
-  screens   Screen[]
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  rules          SleepRule[]
+  zones          Zone[]
+  screens        Screen[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, name])
 }
 
 /// Plage d'allumage : ex. lundi 06:00 → 20:00. Hors plages = veille.
@@ -284,32 +414,45 @@ model SleepRule {
 // Alerte urgente, sécurité, anniversaires, réglages
 // ---------------------------------------------------------------------
 
-/// Alerte qui remplace l'affichage sur tous les écrans jusqu'à son retrait.
-/// Une seule alerte active à la fois (clearedAt = null).
+/// Alerte qui remplace l'affichage des écrans de l'entité (ou de certaines zones)
+/// jusqu'à son retrait (clearedAt).
 model EmergencyAlert {
-  id            String    @id @default(cuid())
-  title         String
-  message       String
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String
+  message        String
   /// SAFETY | EVACUATION | INFO
-  level         String    @default("SAFETY")
-  activatedAt   DateTime  @default(now())
-  activatedById String?
-  activatedBy   User?     @relation("AlertActivatedBy", fields: [activatedById], references: [id], onDelete: SetNull)
-  clearedAt     DateTime?
-  clearedById   String?
-  clearedBy     User?     @relation("AlertClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  level          String       @default("SAFETY")
+  /// Zones visées (aucune = toute l'entité)
+  zones          AlertZone[]
+  activatedAt    DateTime     @default(now())
+  activatedById  String?
+  activatedBy    User?        @relation("AlertActivatedBy", fields: [activatedById], references: [id], onDelete: SetNull)
+  clearedAt      DateTime?
+  clearedById    String?
+  clearedBy      User?        @relation("AlertClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
 
-  @@index([clearedAt])
+  @@index([organizationId, clearedAt])
 }
 
-/// Compteur "X jours sans accident" (une seule ligne, id = 1).
-/// Le nombre de jours est calculé à partir de lastAccidentAt.
+model AlertZone {
+  alertId String
+  alert   EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  zoneId  String
+  zone    Zone           @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, zoneId])
+}
+
+/// Compteur "X jours sans accident" : un par entité.
 model SafetyCounter {
-  id             Int      @id @default(1)
+  organizationId String       @id
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lastAccidentAt DateTime
-  recordDays     Int      @default(0)
-  visible        Boolean  @default(true)
-  updatedAt      DateTime @updatedAt
+  recordDays     Int          @default(0)
+  visible        Boolean      @default(true)
+  updatedAt      DateTime     @updatedAt
 }
 
 /// Employés (anniversaires du jour – import Excel).

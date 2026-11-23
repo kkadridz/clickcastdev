@@ -10,6 +10,7 @@
  */
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/db';
+import { ensureSystemRoles } from '../src/modules/access/access';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -27,18 +28,19 @@ async function main() {
   }
   console.log('[démo] Création des données de démonstration…');
 
-  // --- Comptes ---------------------------------------------------------
-  const password = process.env.SEED_PASSWORD || 'Baladna@2026';
-  const passwordHash = await bcrypt.hash(password, 12);
-  const admin = await prisma.user.create({
-    data: { email: 'admin@demo.local', name: 'Administrateur', role: 'ADMIN', passwordHash },
+  // --- Entités et rôles système ------------------------------------------
+  const dz = await prisma.organization.upsert({
+    where: { code: 'DZ' },
+    update: {},
+    create: { code: 'DZ', name: 'Baladna El Djazair', country: 'Algérie', timezone: 'Africa/Algiers' },
   });
-  await prisma.user.create({
-    data: { email: 'rh@demo.local', name: 'Éditeur RH', role: 'EDITOR', passwordHash },
+  const qa = await prisma.organization.upsert({
+    where: { code: 'QA' },
+    update: {},
+    create: { code: 'QA', name: 'Baladna Qatar', country: 'Qatar', timezone: 'Asia/Qatar' },
   });
-  const validator = await prisma.user.create({
-    data: { email: 'validateur@demo.local', name: 'Validateur', role: 'VALIDATOR', passwordHash },
-  });
+  await ensureSystemRoles();
+  const roleId = async (key: string) => (await prisma.role.findUniqueOrThrow({ where: { key } })).id;
 
   // --- Zones -----------------------------------------------------------
   for (const [name, description] of [
@@ -47,12 +49,41 @@ async function main() {
     ['Entrée', 'Hall d’accueil et pointeuse'],
     ['Bureaux', 'Bâtiment administratif'],
   ]) {
-    await prisma.zone.create({ data: { name, description } });
+    await prisma.zone.create({ data: { organizationId: dz.id, name, description } });
   }
+  const qaProduction = await prisma.zone.create({ data: { organizationId: qa.id, name: 'Production', description: 'Lignes de production (Qatar)' } });
+  await prisma.zone.create({ data: { organizationId: qa.id, name: 'Bureaux', description: 'Siège (Qatar)' } });
+
+  // --- Comptes ---------------------------------------------------------
+  const password = process.env.SEED_PASSWORD || 'Baladna@2026';
+  const passwordHash = await bcrypt.hash(password, 12);
+  const account = (email: string, name: string, assignments: Array<{ roleId: string; organizationId: string | null; zoneIds?: string[] }>) =>
+    prisma.user.create({
+      data: {
+        email,
+        name,
+        passwordHash,
+        assignments: {
+          create: assignments.map((a) => ({
+            roleId: a.roleId,
+            organizationId: a.organizationId,
+            allZones: !a.zoneIds,
+            zones: { create: (a.zoneIds ?? []).map((zoneId) => ({ zoneId })) },
+          })),
+        },
+      },
+    });
+  const admin = await account('admin@demo.local', 'Administrateur', [{ roleId: await roleId('SUPER_ADMIN'), organizationId: null }]);
+  await account('rh@demo.local', 'Éditeur RH', [{ roleId: await roleId('EDITOR'), organizationId: dz.id }]);
+  const validator = await account('validateur@demo.local', 'Validateur', [{ roleId: await roleId('PUBLISHER'), organizationId: dz.id }]);
+  await account('editeur.qatar@demo.local', 'Éditeur Qatar (Production)', [
+    { roleId: await roleId('EDITOR'), organizationId: qa.id, zoneIds: [qaProduction.id] },
+  ]);
 
   // --- Annonces ----------------------------------------------------------
   // Champs communs : validées, visibles depuis hier, sans date de fin.
   const base = {
+    organizationId: dz.id,
     kind: 'ANNOUNCEMENT',
     status: 'APPROVED',
     startAt: day(-1),
@@ -254,6 +285,7 @@ async function main() {
   // 12. Annonce en attente de validation : NE DOIT PAS apparaître sur les écrans
   await prisma.content.create({
     data: {
+      organizationId: dz.id,
       kind: 'ANNOUNCEMENT',
       type: 'IMPORTANT',
       status: 'PENDING',
@@ -277,6 +309,7 @@ async function main() {
   for (const [i, m] of tickerMessages.entries()) {
     await prisma.tickerMessage.create({
       data: {
+        organizationId: dz.id,
         text: m.text,
         language: m.language ?? 'fr',
         active: m.active ?? true,
@@ -287,12 +320,29 @@ async function main() {
   }
 
   // --- Compteur sécurité ---------------------------------------------------
-  await prisma.safetyCounter.create({
-    data: { id: 1, lastAccidentAt: day(-128), recordDays: 210 },
+  await prisma.safetyCounter.create({ data: { organizationId: dz.id, lastAccidentAt: day(-128), recordDays: 210 } });
+  await prisma.safetyCounter.create({ data: { organizationId: qa.id, lastAccidentAt: day(-45), recordDays: 300 } });
+
+  // --- Qatar : bandeau + message de groupe (diffusé dans les deux entités) ---
+  await prisma.tickerMessage.create({
+    data: { organizationId: qa.id, text: 'Welcome to Baladna Qatar – Safety first!', language: 'en', createdById: admin.id },
+  });
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'IMPORTANT',
+      title: 'Message de la Direction du groupe',
+      body: 'Merci à toutes les équipes de Baladna El Djazair et Baladna Qatar pour leur engagement. Ensemble, continuons à produire avec qualité et sécurité.',
+      priority: 3,
+      durationSec: 12,
+      targetMode: 'GROUP',
+      organizations: { create: [{ organizationId: qa.id }] },
+    },
   });
 
   console.log('[démo] Terminé. Comptes de démonstration (mot de passe : %s) :', password);
-  console.log('        admin@demo.local · rh@demo.local · validateur@demo.local');
+  console.log('        admin@demo.local (Super Admin) · validateur@demo.local (Publisher, El Djazair)');
+  console.log('        rh@demo.local (Editor, El Djazair) · editeur.qatar@demo.local (Editor, Qatar – zone Production)');
 }
 
 main()

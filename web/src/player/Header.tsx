@@ -40,8 +40,8 @@ export function Header({ online, safety }: { online: boolean; safety: PlayerSafe
   const dateAr = formatDate(now, 'ar', fullDate);
 
   return (
-    <header className="relative z-10 flex items-center justify-between gap-8 bg-white px-16 shadow-lg" style={{ height: HEADER_HEIGHT }}>
-      <img src="/logo-baladna.svg" alt="Baladna" className="h-24" />
+    <header className="relative z-10 flex items-center justify-between gap-8 border-b-[6px] border-gold bg-white px-16 shadow-lg" style={{ height: HEADER_HEIGHT }}>
+      <img src="/logo-baladna.png" alt="Baladna" className="h-[112px] drop-shadow-md" />
 
       {safety && <SafetyCounter safety={safety} now={now} />}
 

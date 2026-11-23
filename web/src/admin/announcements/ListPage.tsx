@@ -4,10 +4,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { canPublish, type ContentDto, type ContentStatus } from '@baladna/shared';
+import type { ContentDto, ContentStatus } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
-import { useUser } from '../auth';
+import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass, inputClass } from '../ui';
 import { BroadcastBadge, StatusBadge, TypeBadge } from './badges';
@@ -23,12 +23,12 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
 ];
 
 export function ListPage() {
-  const user = useUser();
+  const { can, orgs } = useOrg();
   const { t, fmtDate } = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [items, setItems] = useState<ContentDto[] | null>(null);
-  const [filter, setFilter] = useState<Filter>(canPublish(user.role) && location.search.includes('pending') ? 'PENDING' : 'ALL');
+  const [filter, setFilter] = useState<Filter>(location.search.includes('pending') ? 'PENDING' : 'ALL');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(() => {
@@ -92,7 +92,6 @@ export function ListPage() {
     void run(c.id, () => api(`/contents/${c.id}`, { method: 'DELETE' }), t('« {title} » a été supprimée.', { title: c.title }));
   };
 
-  const validator = canPublish(user.role);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -101,9 +100,11 @@ export function ListPage() {
           <h1 className="text-2xl font-bold">{t('Annonces')}</h1>
           <p className="text-sm text-slate-500">{t('Seules les annonces validées et dans leur période d’affichage passent sur les écrans.')}</p>
         </div>
-        <Link to="/annonces/nouvelle" className={buttonClass('primary')}>
-          <Plus className="size-4" /> {t('Nouvelle annonce')}
-        </Link>
+        {(can('announcements.edit') || can('announcements.publish')) && (
+          <Link to="/annonces/nouvelle" className={buttonClass('primary')}>
+            <Plus className="size-4" /> {t('Nouvelle annonce')}
+          </Link>
+        )}
       </div>
 
       {message && (
@@ -159,8 +160,13 @@ export function ListPage() {
                     </Link>
                     <span className="text-xs text-slate-400 uppercase">
                       {c.language}
-                      {!c.targetAll && ` · ${t('{n} zone(s)', { n: c.zoneIds.length })}`}
+                      {c.targetMode === 'ZONES' && ` · ${t('{n} zone(s)', { n: c.zoneIds.length })}`}
                     </span>
+                    {c.targetMode === 'GROUP' && (
+                      <div className="mt-1 text-xs font-semibold text-indigo-700" title={[c.organizationId, ...c.organizationIds].map((id) => orgs.find((o) => o.id === id)?.name ?? '?').join(' · ')}>
+                        {t('Message de groupe')} ({1 + c.organizationIds.length} {t('entités')})
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-slate-600">
                     <div>{t('Du {date}', { date: fmtDate(c.startAt) })}</div>
@@ -189,7 +195,7 @@ export function ListPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
-                      {validator && c.status === 'PENDING' && (
+                      {c.can.approve && c.status === 'PENDING' && (
                         <>
                           <Button variant="success" className="px-2.5" onClick={() => void approve(c)} title={t('Valider et diffuser')}>
                             <Check className="size-4" /> {t('Valider')}
@@ -202,7 +208,7 @@ export function ListPage() {
                       <Link to={`/annonces/${c.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                         <Pencil className="size-4" />
                       </Link>
-                      {(validator || c.status !== 'APPROVED') && (
+                      {c.can.delete && (
                         <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" onClick={() => remove(c)} title={t('Supprimer')}>
                           <Trash2 className="size-4" />
                         </Button>

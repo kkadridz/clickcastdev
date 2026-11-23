@@ -5,20 +5,31 @@ import type {
   ContentKind,
   ContentStatus,
   Language,
-  Role,
 } from './constants';
+import type { GrantDto, TargetMode } from './permissions';
 import type { SleepRuleDto } from './time';
 
 // ---------------------------------------------------------------------
 // Back-office
 // ---------------------------------------------------------------------
 
-/** Utilisateur connecté. */
+/** Utilisateur connecté, avec ses attributions de rôles (droits). */
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
-  role: Role;
+  grants: GrantDto[];
+}
+
+/** Ciblage d'un contenu ou d'un message du bandeau. */
+export interface TargetDto {
+  /** Entité propriétaire */
+  organizationId: string;
+  targetMode: TargetMode;
+  /** Mode ZONES : zones visées */
+  zoneIds: string[];
+  /** Mode GROUP : autres entités visées (en plus de l'entité propriétaire) */
+  organizationIds: string[];
 }
 
 /** Réponse d'erreur de l'API. `fields` : erreurs par champ de formulaire. */
@@ -33,7 +44,7 @@ export interface ContentPersonDto extends PlayerPerson {
 }
 
 /** Annonce complète, côté back-office. Compatible avec PlayerContent (aperçu). */
-export interface ContentDto extends Omit<PlayerContent, 'persons'> {
+export interface ContentDto extends Omit<PlayerContent, 'persons'>, TargetDto {
   imageId: string | null;
   videoId: string | null;
   /** Vidéos : miniature et état de la compression. */
@@ -41,14 +52,13 @@ export interface ContentDto extends Omit<PlayerContent, 'persons'> {
   persons: ContentPersonDto[];
   status: ContentStatus;
   rejectionReason: string | null;
-  /** Ciblage : tous les écrans, ou seulement les zones listées. */
-  targetAll: boolean;
-  zoneIds: string[];
   createdBy: { id: string; name: string };
   validatedBy: { id: string; name: string } | null;
   validatedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Actions permises à l'utilisateur connecté (calculées par le serveur). */
+  can: { edit: boolean; delete: boolean; approve: boolean; publish: boolean };
 }
 
 /** Média envoyé. */
@@ -73,7 +83,7 @@ export interface MediaInfoDto extends MediaDto {
 }
 
 /** Message du bandeau, côté back-office. */
-export interface TickerMessageDto {
+export interface TickerMessageDto extends TargetDto {
   id: string;
   text: string;
   language: Language;
@@ -81,10 +91,10 @@ export interface TickerMessageDto {
   sortOrder: number;
   startAt: string | null;
   endAt: string | null;
-  targetAll: boolean;
-  zoneIds: string[];
   createdBy: { id: string; name: string } | null;
   updatedAt: string;
+  /** Actions permises à l'utilisateur connecté. */
+  can: { edit: boolean };
 }
 
 /** Réponse de GET /api/health : état de santé du serveur. */
@@ -211,7 +221,7 @@ export interface HeartbeatPayload {
 export const ADMIN_EVENTS = {
   /** Un écran s'est connecté, déconnecté ou a envoyé un signal de vie. */
   screensChanged: 'screens:changed',
-  /** L'alerte urgente a changé (contenu : AlertDto ou null). */
+  /** Les alertes urgentes ont changé (le back-office les recharge). */
   alert: 'alert',
 } as const;
 
@@ -221,6 +231,7 @@ export const ADMIN_EVENTS = {
 
 export interface ZoneDto {
   id: string;
+  organizationId: string;
   name: string;
   description: string | null;
   screenCount: number;
@@ -229,6 +240,7 @@ export interface ZoneDto {
 
 export interface ScreenDto {
   id: string;
+  organizationId: string | null;
   name: string;
   location: string | null;
   zone: { id: string; name: string } | null;
@@ -247,18 +259,30 @@ export interface ScreenDto {
 
 export interface SleepScheduleDto {
   id: string;
+  organizationId: string;
   name: string;
   rules: SleepRuleDto[];
   zoneCount: number;
   screenCount: number;
 }
 
+export interface AssignmentDto {
+  id: string;
+  roleId: string;
+  roleKey: string | null;
+  roleName: string;
+  /** null = toutes les entités */
+  organizationId: string | null;
+  allZones: boolean;
+  zoneIds: string[];
+}
+
 export interface UserDto {
   id: string;
   email: string;
   name: string;
-  role: Role;
   active: boolean;
+  assignments: AssignmentDto[];
   lockedUntil: string | null;
   lastLoginAt: string | null;
   createdAt: string;
@@ -296,7 +320,36 @@ export interface ContentStatsDto {
   pendingVideos: number;
 }
 
+export interface RoleDto {
+  id: string;
+  /** Rôle système (SUPER_ADMIN, ADMIN…) ; null = rôle personnalisé */
+  key: string | null;
+  name: string;
+  description: string | null;
+  /** GLOBAL : utilisable dans toutes les entités ; ENTITY : propre à une entité */
+  scope: 'GLOBAL' | 'ENTITY';
+  organizationId: string | null;
+  locked: boolean;
+  permissions: string[];
+  /** Nombre d'attributions (utilisateurs) */
+  userCount: number;
+}
+
+export interface OrganizationDto {
+  id: string;
+  code: string;
+  name: string;
+  country: string | null;
+  timezone: string;
+  active: boolean;
+  zoneCount: number;
+  screenCount: number;
+}
+
 export interface AlertDto extends PlayerAlert {
+  organizationId: string;
+  /** Zones visées (vide = toute l'entité) */
+  zoneIds: string[];
   activatedBy: { id: string; name: string } | null;
   clearedAt: string | null;
   clearedBy: { id: string; name: string } | null;

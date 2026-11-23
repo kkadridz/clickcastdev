@@ -19,15 +19,16 @@ import {
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
-import { useUser } from '../auth';
+import { useAccess } from '../auth';
+import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { useAdminEvent, useZones } from '../realtime';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 
 const REFRESH_MS = 20_000;
 
-/** Aperçu : zone précise, "none" (écran sans zone) ou "all" (tout le contenu). */
-const previewUrl = (zone: string) => `/player/?preview=${encodeURIComponent(zone)}&pending=1`;
+/** Aperçu : zone précise, "none" (écran sans zone) ou "all" (tout le contenu) de l'entité. */
+const previewUrl = (orgId: string, zone: string) => `/player/?preview=${encodeURIComponent(zone)}&org=${orgId}&pending=1`;
 
 function useSchedules() {
   const [schedules, setSchedules] = useState<SleepScheduleDto[]>([]);
@@ -117,9 +118,11 @@ const emptyDraft = (zoneId = ''): ScreenDraft => ({ code: '', name: '', location
 
 // --- Page -------------------------------------------------------------------------------
 export function ScreensPage() {
-  const user = useUser();
   const { t, locale } = useT();
-  const isAdmin = user.role === 'ADMIN';
+  const { org, can } = useOrg();
+  const access = useAccess();
+  const canManage = can('screens.manage');
+  const canZones = access.canWholeOrg('zones.manage', org.id);
   const { zones, reload: reloadZones } = useZones();
   const schedules = useSchedules();
   const [screens, setScreens] = useState<ScreenDto[] | null>(null);
@@ -243,7 +246,7 @@ export function ScreensPage() {
         </Alert>
       )}
 
-      {isAdmin && (
+      {canManage && (
         <Card
           title={
             <span className="flex items-center gap-2">
@@ -321,10 +324,10 @@ export function ScreensPage() {
                       </div>
                     </div>
                     <div className="flex gap-1">
-                      <a href={previewUrl(s.zone?.id ?? 'none')} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                      <a href={previewUrl(org.id, s.zone?.id ?? 'none')} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                         <Eye className="size-4" />
                       </a>
-                      {isAdmin && (
+                      {canManage && (
                         <>
                           <Button
                             variant="ghost"
@@ -353,7 +356,7 @@ export function ScreensPage() {
           )}
         </Card>
 
-        <ZonesCard zones={zones} schedules={schedules} isAdmin={isAdmin} onChanged={() => void Promise.all([reloadZones(), load()])} onMessage={setMessage} />
+        <ZonesCard zones={zones} schedules={schedules} canManage={canZones} onChanged={() => void Promise.all([reloadZones(), load()])} onMessage={setMessage} />
       </div>
     </div>
   );
@@ -363,17 +366,18 @@ export function ScreensPage() {
 function ZonesCard({
   zones,
   schedules,
-  isAdmin,
+  canManage,
   onChanged,
   onMessage,
 }: {
   zones: ZoneDto[] | null;
   schedules: SleepScheduleDto[];
-  isAdmin: boolean;
+  canManage: boolean;
   onChanged: () => void;
   onMessage: (m: { kind: 'success' | 'error'; text: string }) => void;
 }) {
   const { t } = useT();
+  const { org } = useOrg();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
@@ -455,10 +459,10 @@ function ZonesCard({
                       <div className="font-medium text-slate-800">{z.name}</div>
                       <div className="text-xs text-slate-500">{t('{n} écran(s)', { n: z.screenCount })}</div>
                     </div>
-                    <a href={previewUrl(z.id)} target="_blank" rel="noreferrer" title={t('Prévisualiser cette zone')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                    <a href={previewUrl(org.id, z.id)} target="_blank" rel="noreferrer" title={t('Prévisualiser cette zone')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                       <Eye className="size-4" />
                     </a>
-                    {isAdmin && (
+                    {canManage && (
                       <>
                         <button type="button" title={t('Renommer')} onClick={() => setEditing({ id: z.id, name: z.name })} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                           <Pencil className="size-4" />
@@ -475,7 +479,7 @@ function ZonesCard({
               <label className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                 <Moon className="size-3.5 shrink-0" />
                 <select
-                  disabled={!isAdmin}
+                  disabled={!canManage}
                   value={z.sleepSchedule?.id ?? ''}
                   onChange={(e) => void run(() => save(z, { sleepScheduleId: e.target.value || null }))}
                   className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-1.5 py-1 text-xs disabled:bg-transparent"
@@ -493,7 +497,7 @@ function ZonesCard({
           ))}
         </ul>
       )}
-      {isAdmin && (
+      {canManage && (
         <form onSubmit={add} className="mt-4 flex gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Nouvelle zone')} className={inputClass(!!error)} />
           <Button type="submit" className="shrink-0 px-3" title={t('Ajouter la zone')}>
@@ -502,7 +506,7 @@ function ZonesCard({
         </form>
       )}
       {error && <p className="mt-1 text-xs font-medium text-red-600">{t(error)}</p>}
-      <a href={previewUrl('all')} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-brand hover:underline">
+      <a href={previewUrl(org.id, 'all')} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-brand hover:underline">
         <Eye className="size-4" /> {t('Prévisualiser tout le contenu')}
       </a>
     </Card>

@@ -7,9 +7,12 @@ import { createApp } from './app';
 import { prisma } from './db';
 import { scheduleMediaCleanup } from './media/cleanup';
 import { recoverInterruptedVideos } from './media/videos';
+import { ensureSystemRoles } from './modules/access/access';
 import { scheduleScreenCleanup } from './modules/screens/routes';
 import { setupRealtime } from './realtime';
 
+// Rôles système (Super Admin, Admin, Publisher…) : créés ou complétés si besoin.
+await ensureSystemRoles();
 // Vidéos dont la compression a été interrompue par un arrêt du serveur.
 await recoverInterruptedVideos();
 // Fichiers envoyés mais jamais utilisés (supprimés après 24 h).

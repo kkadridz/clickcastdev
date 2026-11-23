@@ -1,24 +1,28 @@
 /**
- * Conversion des annonces de la base vers les formats envoyés par l'API
+ * Conversion des contenus de la base vers les formats envoyés par l'API
  * (back-office : ContentDto ; écrans : PlayerContent).
  */
 import type {
+  Access,
   AnnouncementType,
   CongratsCategory,
   ContentDto,
   ContentKind,
   ContentStatus,
   Language,
+  Permission,
   PlayerContent,
 } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
+import { targetOf } from '../access/targeting';
 
 export const contentInclude = {
   persons: { orderBy: { sortOrder: 'asc' } },
-  video: { select: { id: true, status: true, thumbnailKey: true, durationSec: true } },
-  zones: { select: { zoneId: true } },
   createdBy: { select: { id: true, name: true } },
   validatedBy: { select: { id: true, name: true } },
+  video: { select: { id: true, status: true, thumbnailKey: true, durationSec: true } },
+  zones: { select: { zoneId: true } },
+  organizations: { select: { organizationId: true } },
 } satisfies Prisma.ContentInclude;
 
 export type ContentWithRelations = Prisma.ContentGetPayload<{ include: typeof contentInclude }>;
@@ -26,6 +30,11 @@ type ContentWithPersons = Prisma.ContentGetPayload<{ include: { persons: true } 
 
 export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Préfixe des privilèges selon le genre : "announcements" ou "videos". */
+export const permPrefix = (kind: string) => (kind === 'VIDEO' ? 'videos' : 'announcements');
+export const perm = (kind: string, action: 'view' | 'edit' | 'delete' | 'approve' | 'publish') =>
+  `${permPrefix(kind)}.${action}` as Permission;
 
 export function toPlayerContent(c: ContentWithPersons): PlayerContent {
   return {
@@ -60,10 +69,26 @@ export function toPlayerContent(c: ContentWithPersons): PlayerContent {
   };
 }
 
-export function toContentDto(c: ContentWithRelations): ContentDto {
+/** Ce que l'utilisateur peut faire sur ce contenu (calculé par le serveur, affiché par l'interface). */
+export function contentRights(c: ContentWithRelations, access: Access) {
+  const target = targetOf(c);
+  const approve = access.canActOn(perm(c.kind, 'approve'), target);
+  const publish = access.canActOn(perm(c.kind, 'publish'), target);
+  return {
+    edit: access.canActOn(perm(c.kind, 'edit'), target) || publish,
+    // Un contenu diffusé ne peut être supprimé que par quelqu'un qui peut aussi valider ou publier.
+    delete: access.canActOn(perm(c.kind, 'delete'), target) && (c.status !== 'APPROVED' || approve || publish),
+    approve,
+    publish,
+  };
+}
+
+export function toContentDto(c: ContentWithRelations, access: Access): ContentDto {
   const base = toPlayerContent(c);
+  const target = targetOf(c);
   return {
     ...base,
+    ...target,
     imageId: c.imageId,
     videoId: c.videoId,
     video: c.video
@@ -76,12 +101,11 @@ export function toContentDto(c: ContentWithRelations): ContentDto {
     persons: base.persons.map((p, i) => ({ ...p, photoId: c.persons[i]!.photoId })),
     status: c.status as ContentStatus,
     rejectionReason: c.rejectionReason,
-    targetAll: c.targetAll,
-    zoneIds: c.zones.map((z) => z.zoneId),
     createdBy: c.createdBy,
     validatedBy: c.validatedBy,
     validatedAt: iso(c.validatedAt),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
+    can: contentRights(c, access),
   };
 }

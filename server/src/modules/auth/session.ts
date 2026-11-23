@@ -8,9 +8,10 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import type { AuthUser, Role } from '@baladna/shared';
+import { Access, type AuthUser } from '@baladna/shared';
 import { config } from '../../config';
 import { prisma } from '../../db';
+import { loadGrants } from '../access/access';
 
 export const SESSION_COOKIE = 'baladna_session';
 const SESSION_HOURS = 10;
@@ -76,17 +77,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Compte désactivé' });
     return;
   }
-  req.user = { id: user.id, email: user.email, name: user.name, role: user.role as Role };
+  const grants = await loadGrants(user.id);
+  req.user = { id: user.id, email: user.email, name: user.name, grants };
+  req.access = new Access(grants);
   next();
-}
-
-/** Exige l'un des rôles indiqués (à placer après requireAuth). */
-export function requireRole(...roles: Role[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user || !roles.includes(req.user.role)) {
-      res.status(403).json({ error: 'Action non autorisée pour votre rôle' });
-      return;
-    }
-    next();
-  };
 }

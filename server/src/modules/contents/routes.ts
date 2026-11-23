@@ -1,48 +1,52 @@
 /**
  * Gestion des éléments de la rotation : annonces ET vidéos (back-office).
+ * Toutes les routes travaillent dans l'entité courante (en-tête X-Organization-Id).
  *
- *  GET    /api/contents?kind=ANNOUNCEMENT|VIDEO&status=…   liste
- *  GET    /api/contents/:id           détail
- *  POST   /api/contents               création (annonce, ou vidéo si kind = "VIDEO")
- *  PUT    /api/contents/:id           modification
- *  DELETE /api/contents/:id           suppression
- *  POST   /api/contents/:id/approve   validation (Administrateur, Validateur)
- *  POST   /api/contents/:id/reject    refus avec motif (Administrateur, Validateur)
+ *  GET    /api/contents?kind=ANNOUNCEMENT|VIDEO   liste (contenus de l'entité + messages de groupe qui la visent)
+ *  GET    /api/contents/stats                     contenus en attente que l'utilisateur peut valider
+ *  GET    /api/contents/:id                       détail
+ *  POST   /api/contents                           création (annonce, ou vidéo si kind = "VIDEO")
+ *  PUT    /api/contents/:id                       modification
+ *  DELETE /api/contents/:id                       suppression
+ *  POST   /api/contents/:id/approve               validation
+ *  POST   /api/contents/:id/reject                refus avec motif
  *
- * Circuit de validation (identique pour les annonces et les vidéos) :
- *  - "Brouillon" (DRAFT) et "En attente" (PENDING) ne sont pas diffusés ;
- *  - seuls les contenus "Validés" (APPROVED) passent sur les écrans ;
- *  - un Éditeur RH ne peut pas publier directement : il soumet à validation.
- *    S'il modifie un contenu déjà validé, celui-ci repasse en attente.
+ * Droits (voir shared/src/permissions.ts) : chaque action exige le privilège
+ * correspondant (ex. announcements.approve) sur TOUTES les zones visées par
+ * le contenu. Un utilisateur limité à certaines zones ne peut donc ni cibler
+ * toute l'entité, ni valider un contenu qui déborde de ses zones.
  *
- * Chaque changement qui touche un contenu validé prévient les écrans
- * (temps réel), qui rechargent alors leur contenu.
+ * Circuit de validation :
+ *  - DRAFT (brouillon) et PENDING (en attente) ne sont pas diffusés ;
+ *  - seuls les contenus APPROVED passent sur les écrans ;
+ *  - sans le privilège « publier sans validation », on soumet à validation.
+ *    Modifier un contenu déjà validé sans ce privilège le remet en attente.
  */
 import { Router, type Request, type Response } from 'express';
 import {
   announcementInputSchema,
-  canPublish,
   CONTENT_KINDS,
-  CONTENT_STATUSES,
   fieldErrors,
   rejectSchema,
   videoInputSchema,
   type AnnouncementData,
   type ContentKind,
   type ContentStatsDto,
-  type ContentStatus,
   type SaveAction,
+  type Target,
   type VideoData,
 } from '@baladna/shared';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
 import { storage } from '../../storage';
+import { forbidden, requireOrg } from '../access/access';
+import { normalizeTarget, targetOf, targetProblem, targetRows, visibleInOrg } from '../access/targeting';
 import { audit } from '../audit/audit';
-import { requireAuth, requireRole } from '../auth/session';
-import { contentInclude, toContentDto } from './mapper';
+import { requireAuth } from '../auth/session';
+import { contentInclude, contentRights, perm, toContentDto, type ContentWithRelations } from './mapper';
 
 export const contentsRouter = Router();
-contentsRouter.use(requireAuth);
+contentsRouter.use(requireAuth, requireOrg);
 
 const toDate = (v: string | null) => (v ? new Date(v) : null);
 
@@ -56,9 +60,7 @@ function parseBody(req: Request, res: Response): Parsed | null {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return null;
   }
-  return isVideo
-    ? { kind: 'VIDEO', data: parsed.data as VideoData }
-    : { kind: 'ANNOUNCEMENT', data: parsed.data as AnnouncementData };
+  return isVideo ? { kind: 'VIDEO', data: parsed.data as VideoData } : { kind: 'ANNOUNCEMENT', data: parsed.data as AnnouncementData };
 }
 
 /** Champs de la table Content à partir des données validées. */
@@ -77,7 +79,6 @@ async function contentFields(p: Parsed) {
       muted: d.muted,
       startAt: new Date(d.startAt),
       endAt: toDate(d.endAt),
-      targetAll: d.targetAll,
       // Durée réelle de la vidéo (mise à jour à la fin de la compression si besoin).
       durationSec: media?.durationSec ? Math.ceil(media.durationSec) : 30,
       priority: d.priority,
@@ -99,7 +100,6 @@ async function contentFields(p: Parsed) {
     videoId: null,
     startAt: new Date(d.startAt),
     endAt: toDate(d.endAt),
-    targetAll: d.targetAll,
     durationSec: d.durationSec,
     priority: d.priority,
     eventAt: d.type === 'EVENT' ? toDate(d.eventAt) : null,
@@ -127,18 +127,6 @@ function personRows(p: Parsed) {
   }));
 }
 
-/** Zones ciblées (aucune si "tous les écrans"). */
-const zoneRows = (p: Parsed) => (p.data.targetAll ? [] : [...new Set(p.data.zoneIds)].map((zoneId) => ({ zoneId })));
-
-/** Statut résultant de l'action demandée ; null si l'action est interdite pour ce rôle. */
-function statusFor(req: Request, action: SaveAction) {
-  if (action === 'PUBLISH') {
-    if (!canPublish(req.user!.role)) return null;
-    return { status: 'APPROVED', validatedById: req.user!.id, validatedAt: new Date(), rejectionReason: null };
-  }
-  return { status: action === 'SUBMIT' ? 'PENDING' : 'DRAFT', validatedById: null, validatedAt: null, rejectionReason: null };
-}
-
 /** Message d'erreur si un média cité n'existe pas (ou plus), sinon null. */
 async function mediaProblem(p: Parsed): Promise<string | null> {
   if (p.kind === 'VIDEO') {
@@ -153,30 +141,38 @@ async function mediaProblem(p: Parsed): Promise<string | null> {
   return found !== new Set(ids).size ? 'Une image est introuvable : renvoyez-la' : null;
 }
 
-/** Vérifications communes à la création et à la modification. */
-async function prepare(req: Request, res: Response) {
+/**
+ * Vérifications communes à la création et à la modification : formulaire,
+ * droits sur le ciblage demandé, médias. Renvoie null (réponse déjà envoyée) en cas de refus.
+ */
+async function prepare(req: Request, res: Response, ownerOrgId: string) {
   const parsed = parseBody(req, res);
   if (!parsed) return null;
-  const status = statusFor(req, parsed.data.action);
-  if (!status) {
-    res.status(403).json({ error: 'Votre rôle ne permet pas de publier directement : soumettez à validation' });
+  const access = req.access!;
+  const target = normalizeTarget(ownerOrgId, parsed.data);
+  const action = parsed.data.action;
+
+  if (action === 'PUBLISH' && !access.canActOn(perm(parsed.kind, 'publish'), target)) {
+    forbidden(res, 'Votre rôle ne permet pas de publier directement sur ces écrans : soumettez à validation');
     return null;
   }
-  const problem = await mediaProblem(parsed);
+  if (action !== 'PUBLISH' && !access.canActOn(perm(parsed.kind, 'edit'), target) && !access.canActOn(perm(parsed.kind, 'publish'), target)) {
+    forbidden(res, target.targetMode === 'GROUP' ? 'Vous n’avez pas les droits sur toutes les entités choisies' : 'Vous n’avez pas les droits sur les écrans choisis');
+    return null;
+  }
+  const problem = (await targetProblem(target)) ?? (await mediaProblem(parsed));
   if (problem) {
     res.status(400).json({ error: problem });
     return null;
   }
-  const zones = zoneRows(parsed);
-  if (zones.length && (await prisma.zone.count({ where: { id: { in: zones.map((z) => z.zoneId) } } })) !== zones.length) {
-    res.status(400).json({ error: 'Une zone choisie n’existe plus', fields: { zoneIds: 'Zone introuvable' } });
-    return null;
-  }
-  return { parsed, status, fields: await contentFields(parsed) };
+  const status =
+    action === 'PUBLISH'
+      ? { status: 'APPROVED', validatedById: req.user!.id, validatedAt: new Date(), rejectionReason: null }
+      : { status: action === 'SUBMIT' ? 'PENDING' : 'DRAFT', validatedById: null, validatedAt: null, rejectionReason: null };
+  return { parsed, target, status, fields: await contentFields(parsed) };
 }
 
-const auditAction = (action: SaveAction, fallback: string) =>
-  action === 'PUBLISH' ? 'PUBLISH' : action === 'SUBMIT' ? 'SUBMIT' : fallback;
+const auditAction = (action: SaveAction, fallback: string) => (action === 'PUBLISH' ? 'PUBLISH' : action === 'SUBMIT' ? 'SUBMIT' : fallback);
 
 /** Supprime une vidéo (fichiers + fiche) si plus aucun contenu ne l'utilise. */
 async function removeVideoIfUnused(mediaId: string) {
@@ -188,150 +184,170 @@ async function removeVideoIfUnused(mediaId: string) {
   await prisma.mediaFile.delete({ where: { id: mediaId } });
 }
 
+/** Charge un contenu visible dans l'entité courante (sinon répond 404). */
+async function loadVisible(req: Request, res: Response): Promise<ContentWithRelations | null> {
+  const item = await prisma.content.findFirst({
+    where: { id: String(req.params.id), ...visibleInOrg(req.orgId!) },
+    include: contentInclude,
+  });
+  if (!item || !req.access!.canSee(perm(item.kind, 'view'), req.orgId!, targetOf(item))) {
+    res.status(404).json({ error: 'Contenu introuvable' });
+    return null;
+  }
+  return item;
+}
+
 // --- Liste -------------------------------------------------------------
 contentsRouter.get('/', async (req, res) => {
-  const status = CONTENT_STATUSES.includes(req.query.status as ContentStatus) ? (req.query.status as ContentStatus) : undefined;
   const kind = CONTENT_KINDS.includes(req.query.kind as ContentKind) ? (req.query.kind as ContentKind) : 'ANNOUNCEMENT';
+  const access = req.access!;
+  if (!access.can(perm(kind, 'view'), req.orgId!)) return forbidden(res);
   const items = await prisma.content.findMany({
-    where: { kind, ...(status && { status }) },
+    where: { kind, ...visibleInOrg(req.orgId!) },
     include: contentInclude,
     orderBy: [{ updatedAt: 'desc' }],
   });
-  res.json(items.map(toContentDto));
+  res.json(items.filter((c) => access.canSee(perm(kind, 'view'), req.orgId!, targetOf(c))).map((c) => toContentDto(c, access)));
 });
 
-// --- Compteurs pour le menu (contenus en attente de validation) ----------
+// --- Compteurs pour le menu : contenus en attente que l'utilisateur peut valider ---
 // Placée avant "/:id" pour ne pas être confondue avec un identifiant.
-contentsRouter.get('/stats', async (_req, res) => {
-  const [pendingAnnouncements, pendingVideos] = await Promise.all([
-    prisma.content.count({ where: { kind: 'ANNOUNCEMENT', status: 'PENDING' } }),
-    prisma.content.count({ where: { kind: 'VIDEO', status: 'PENDING' } }),
-  ]);
-  const body: ContentStatsDto = { pendingAnnouncements, pendingVideos };
+contentsRouter.get('/stats', async (req, res) => {
+  const pending = await prisma.content.findMany({
+    where: { status: 'PENDING', organizationId: req.orgId! },
+    include: contentInclude,
+  });
+  const approvable = pending.filter((c) => contentRights(c, req.access!).approve);
+  const body: ContentStatsDto = {
+    pendingAnnouncements: approvable.filter((c) => c.kind === 'ANNOUNCEMENT').length,
+    pendingVideos: approvable.filter((c) => c.kind === 'VIDEO').length,
+  };
   res.json(body);
 });
 
 // --- Détail ------------------------------------------------------------
 contentsRouter.get('/:id', async (req, res) => {
-  const item = await prisma.content.findUnique({ where: { id: String(req.params.id) }, include: contentInclude });
-  if (!item) {
-    res.status(404).json({ error: 'Contenu introuvable' });
-    return;
-  }
-  res.json(toContentDto(item));
+  const item = await loadVisible(req, res);
+  if (item) res.json(toContentDto(item, req.access!));
 });
 
-// --- Création ----------------------------------------------------------
+// --- Création (dans l'entité courante) --------------------------------------
 contentsRouter.post('/', async (req, res) => {
-  const prepared = await prepare(req, res);
+  const prepared = await prepare(req, res, req.orgId!);
   if (!prepared) return;
-  const { parsed, status, fields } = prepared;
+  const { parsed, target, status, fields } = prepared;
 
   const created = await prisma.content.create({
     data: {
       ...fields,
       ...status,
+      organizationId: target.organizationId,
+      targetMode: target.targetMode,
       createdById: req.user!.id,
       persons: { create: personRows(parsed) },
-      zones: { create: zoneRows(parsed) },
+      ...targetRows(target),
     },
     include: contentInclude,
   });
-  await audit(req, auditAction(parsed.data.action, 'CREATE'), 'Content', created.id, { kind: created.kind, title: created.title });
+  await audit(req, auditAction(parsed.data.action, 'CREATE'), 'Content', created.id, {
+    kind: created.kind,
+    title: created.title,
+    ...(target.targetMode === 'GROUP' && { group: target.organizationIds.length + 1 }),
+  });
   if (created.status === 'APPROVED') notifyPlayers();
-  res.status(201).json(toContentDto(created));
+  res.status(201).json(toContentDto(created, req.access!));
 });
 
 // --- Modification ------------------------------------------------------
 contentsRouter.put('/:id', async (req, res) => {
-  const existing = await prisma.content.findUnique({ where: { id: String(req.params.id) } });
-  if (!existing) {
-    res.status(404).json({ error: 'Contenu introuvable' });
-    return;
-  }
-  const prepared = await prepare(req, res);
+  const existing = await loadVisible(req, res);
+  if (!existing) return;
+  // Il faut les droits sur le contenu tel qu'il est ET sur le nouveau ciblage.
+  if (!contentRights(existing, req.access!).edit) return forbidden(res);
+  const prepared = await prepare(req, res, existing.organizationId);
   if (!prepared) return;
-  const { parsed, status, fields } = prepared;
+  const { parsed, target, status, fields } = prepared;
   if (fields.kind !== existing.kind) {
     res.status(400).json({ error: 'Impossible de transformer une annonce en vidéo (ou l’inverse)' });
     return;
   }
 
-  // On remplace les personnes et les zones ciblées en une seule transaction.
-  const [, , updated] = await prisma.$transaction([
+  // On remplace les personnes et le ciblage en une seule transaction.
+  const [, , , updated] = await prisma.$transaction([
     prisma.contentPerson.deleteMany({ where: { contentId: existing.id } }),
     prisma.contentZone.deleteMany({ where: { contentId: existing.id } }),
+    prisma.contentOrganization.deleteMany({ where: { contentId: existing.id } }),
     prisma.content.update({
       where: { id: existing.id },
-      data: { ...fields, ...status, persons: { create: personRows(parsed) }, zones: { create: zoneRows(parsed) } },
+      data: { ...fields, ...status, targetMode: target.targetMode, persons: { create: personRows(parsed) }, ...targetRows(target) },
       include: contentInclude,
     }),
   ]);
-  await audit(req, auditAction(parsed.data.action, 'UPDATE'), 'Content', updated.id, {
-    kind: updated.kind,
-    title: updated.title,
-    from: existing.status,
-    to: updated.status,
-  });
+  await audit(
+    req,
+    auditAction(parsed.data.action, 'UPDATE'),
+    'Content',
+    updated.id,
+    { kind: updated.kind, title: updated.title, from: existing.status, to: updated.status },
+    undefined,
+    existing.organizationId,
+  );
   // Vidéo remplacée : l'ancien fichier est supprimé s'il ne sert plus.
   if (existing.videoId && existing.videoId !== updated.videoId) await removeVideoIfUnused(existing.videoId);
-  // Les écrans sont concernés si le contenu était ou devient diffusé.
   if (existing.status === 'APPROVED' || updated.status === 'APPROVED') notifyPlayers();
-  res.json(toContentDto(updated));
+  res.json(toContentDto(updated, req.access!));
 });
 
 // --- Suppression -------------------------------------------------------
 contentsRouter.delete('/:id', async (req, res) => {
-  const existing = await prisma.content.findUnique({ where: { id: String(req.params.id) } });
-  if (!existing) {
-    res.status(404).json({ error: 'Contenu introuvable' });
-    return;
-  }
-  if (existing.status === 'APPROVED' && !canPublish(req.user!.role)) {
-    res.status(403).json({ error: 'Seul un Validateur ou un Administrateur peut supprimer un contenu diffusé' });
-    return;
+  const existing = await loadVisible(req, res);
+  if (!existing) return;
+  if (!contentRights(existing, req.access!).delete) {
+    return forbidden(res, existing.status === 'APPROVED' ? 'Un contenu diffusé ne peut être supprimé que par une personne qui peut le valider' : undefined);
   }
   await prisma.content.delete({ where: { id: existing.id } });
   if (existing.videoId) await removeVideoIfUnused(existing.videoId);
-  await audit(req, 'DELETE', 'Content', existing.id, { kind: existing.kind, title: existing.title });
+  await audit(req, 'DELETE', 'Content', existing.id, { kind: existing.kind, title: existing.title }, undefined, existing.organizationId);
   if (existing.status === 'APPROVED') notifyPlayers();
   res.status(204).end();
 });
 
 // --- Validation / refus ------------------------------------------------
-contentsRouter.post('/:id/approve', requireRole('ADMIN', 'VALIDATOR'), async (req, res) => {
-  const existing = await prisma.content.findUnique({ where: { id: String(req.params.id) } });
-  if (!existing) {
-    res.status(404).json({ error: 'Contenu introuvable' });
-    return;
+async function review(req: Request, res: Response, approve: boolean) {
+  let reason: string | null = null;
+  if (!approve) {
+    const parsed = rejectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Motif obligatoire', fields: fieldErrors(parsed.error) });
+      return;
+    }
+    reason = parsed.data.reason;
+  }
+  const existing = await loadVisible(req, res);
+  if (!existing) return;
+  const target: Target = targetOf(existing);
+  if (!req.access!.canActOn(perm(existing.kind, 'approve'), target)) {
+    return forbidden(res, 'Vous ne pouvez pas valider ce contenu (zones ou entités hors de votre périmètre)');
   }
   const updated = await prisma.content.update({
     where: { id: existing.id },
-    data: { status: 'APPROVED', validatedById: req.user!.id, validatedAt: new Date(), rejectionReason: null },
+    data: approve
+      ? { status: 'APPROVED', validatedById: req.user!.id, validatedAt: new Date(), rejectionReason: null }
+      : { status: 'REJECTED', rejectionReason: reason, validatedById: req.user!.id, validatedAt: new Date() },
     include: contentInclude,
   });
-  await audit(req, 'APPROVE', 'Content', updated.id, { kind: updated.kind, title: updated.title });
-  notifyPlayers();
-  res.json(toContentDto(updated));
-});
+  await audit(
+    req,
+    approve ? 'APPROVE' : 'REJECT',
+    'Content',
+    updated.id,
+    { kind: updated.kind, title: updated.title, ...(reason && { reason }) },
+    undefined,
+    existing.organizationId,
+  );
+  if (approve || existing.status === 'APPROVED') notifyPlayers();
+  res.json(toContentDto(updated, req.access!));
+}
 
-contentsRouter.post('/:id/reject', requireRole('ADMIN', 'VALIDATOR'), async (req, res) => {
-  const parsed = rejectSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Motif obligatoire', fields: fieldErrors(parsed.error) });
-    return;
-  }
-  const existing = await prisma.content.findUnique({ where: { id: String(req.params.id) } });
-  if (!existing) {
-    res.status(404).json({ error: 'Contenu introuvable' });
-    return;
-  }
-  const updated = await prisma.content.update({
-    where: { id: existing.id },
-    data: { status: 'REJECTED', rejectionReason: parsed.data.reason, validatedById: req.user!.id, validatedAt: new Date() },
-    include: contentInclude,
-  });
-  await audit(req, 'REJECT', 'Content', updated.id, { kind: updated.kind, title: updated.title, reason: parsed.data.reason });
-  if (existing.status === 'APPROVED') notifyPlayers();
-  res.json(toContentDto(updated));
-});
+contentsRouter.post('/:id/approve', (req, res) => review(req, res, true));
+contentsRouter.post('/:id/reject', (req, res) => review(req, res, false));

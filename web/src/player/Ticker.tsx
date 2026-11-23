@@ -24,7 +24,7 @@ function Copy({ messages, repeat }: { messages: PlayerTickerMessage[]; repeat: n
           <span dir="auto" lang={m.language} className="px-12 whitespace-nowrap">
             {m.text}
           </span>
-          <span className="size-3 rounded-full bg-emerald-300" aria-hidden />
+          <span className="size-3 rounded-full bg-gold" aria-hidden />
         </span>
       ))}
     </div>
@@ -60,7 +60,7 @@ export function Ticker({ messages }: { messages: PlayerTickerMessage[] }) {
 
   return (
     <footer className="relative z-10 flex items-center bg-brand-dark text-white" style={{ height: TICKER_HEIGHT }}>
-      <div className="z-10 flex h-full shrink-0 items-center gap-4 bg-brand px-10 text-3xl font-extrabold shadow-[12px_0_24px_rgba(0,0,0,0.25)]">
+      <div className="z-10 flex h-full shrink-0 items-center gap-4 bg-brand px-10 text-3xl font-extrabold text-gold-light shadow-[12px_0_24px_rgba(0,0,0,0.25)]">
         <Megaphone className="size-10" strokeWidth={2.4} />
         INFOS
       </div>

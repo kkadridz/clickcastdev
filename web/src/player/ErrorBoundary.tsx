@@ -20,7 +20,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     if (this.state.failed) {
       return (
         <div className="fixed inset-0 flex items-center justify-center bg-black">
-          <img src="/logo-baladna.svg" alt="Baladna" className="h-32 opacity-60" />
+          <img src="/logo-baladna.png" alt="Baladna" className="h-48 opacity-70" />
         </div>
       );
     }

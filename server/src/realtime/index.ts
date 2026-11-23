@@ -10,7 +10,7 @@
  */
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
-import { ADMIN_EVENTS, PLAYER_EVENTS, type AlertDto, type HeartbeatPayload, type PlayerAlert } from '@baladna/shared';
+import { ADMIN_EVENTS, PLAYER_EVENTS, type HeartbeatPayload } from '@baladna/shared';
 import { prisma } from '../db';
 import { cleanIp } from '../lib/ip';
 import { sessionFromCookieHeader, verifySessionToken } from '../modules/auth/session';
@@ -84,10 +84,14 @@ export function notifyPlayers() {
   io?.of('/player').emit(PLAYER_EVENTS.contentChanged);
 }
 
-/** Envoie immédiatement l'alerte urgente (ou son retrait : null) à tous les écrans et au back-office. */
-export function broadcastAlert(alert: PlayerAlert | null, adminAlert: AlertDto | null) {
-  io?.of('/player').emit(PLAYER_EVENTS.alert, alert);
-  io?.of('/admin').emit(ADMIN_EVENTS.alert, adminAlert);
+/**
+ * Alerte urgente déclenchée ou retirée : chaque écran recharge aussitôt son paquet
+ * (il n'affiche que l'alerte de son entité et de sa zone), et le back-office
+ * met à jour son bandeau rouge.
+ */
+export function notifyAlertsChanged() {
+  io?.of('/player').emit(PLAYER_EVENTS.contentChanged);
+  io?.of('/admin').emit(ADMIN_EVENTS.alert);
 }
 
 /** Envoie un message à un écran précis. */
