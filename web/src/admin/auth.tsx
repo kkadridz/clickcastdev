@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Access, type AuthUser, type LoginInput } from '@baladna/shared';
 import { api, setUnauthorizedHandler } from '../lib/api';
+import { DEFAULT_UI_LANG, useT } from './i18n';
 
 interface AuthState {
   /** undefined = vérification en cours ; null = non connecté. */
@@ -38,6 +39,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
     setUser(null);
   }, []);
+
+  // Langue de l'interface : celle du compte (anglais si jamais choisie).
+  // Après déconnexion, retour à l'anglais.
+  const { setLang, setLangSaver } = useT();
+  const checking = user === undefined;
+  const userId = user?.id;
+  const userLang = user?.language;
+  useEffect(() => {
+    if (checking) return; // vérification de la session en cours
+    if (!userId) {
+      setLang(DEFAULT_UI_LANG);
+      setLangSaver(null);
+      return;
+    }
+    setLang(userLang ?? DEFAULT_UI_LANG);
+    // Un choix dans le sélecteur est enregistré dans le compte.
+    setLangSaver((language) => {
+      setUser((u) => (u ? { ...u, language } : u));
+      void api('/auth/language', { method: 'PUT', body: { language } }).catch(() => undefined);
+    });
+  }, [checking, userId, userLang, setLang, setLangSaver]);
 
   return <AuthContext.Provider value={{ user, login, logout, refresh }}>{children}</AuthContext.Provider>;
 }

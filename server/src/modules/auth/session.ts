@@ -8,7 +8,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { Access, type AuthUser } from '@baladna/shared';
+import { Access, LANGUAGES, type AuthUser, type Language } from '@baladna/shared';
 import { config } from '../../config';
 import { prisma } from '../../db';
 import { loadGrants } from '../access/access';
@@ -54,6 +54,11 @@ export function sessionFromCookieHeader(header: string | undefined): string | nu
   return match ? decodeURIComponent(match.slice(SESSION_COOKIE.length + 1)) : null;
 }
 
+/** Langue enregistrée dans le compte (valeur inconnue ou absente → null, soit l'anglais). */
+export function toLanguage(value: string | null): Language | null {
+  return LANGUAGES.includes(value as Language) ? (value as Language) : null;
+}
+
 /** Exige un utilisateur connecté et actif ; sinon répond 401. */
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const token: unknown = req.cookies?.[SESSION_COOKIE];
@@ -78,7 +83,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
   const grants = await loadGrants(user.id);
-  req.user = { id: user.id, email: user.email, name: user.name, grants };
+  req.user = { id: user.id, email: user.email, name: user.name, language: toLanguage(user.language), grants };
   req.access = new Access(grants);
   next();
 }

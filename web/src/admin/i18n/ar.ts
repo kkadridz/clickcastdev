@@ -55,6 +55,8 @@ export const ar: Record<string, string> = {
   'Confirmer le nouveau mot de passe': "تأكيد كلمة المرور الجديدة",
   'Modifier le mot de passe': "تغيير كلمة المرور",
   'Mot de passe modifié.': "تم تغيير كلمة المرور.",
+  'Enregistrée dans votre compte : vous la retrouvez sur tous les postes.': "محفوظة في حسابك: تجدها على كل الأجهزة.",
+  'Langue inconnue': "لغة غير معروفة",
   'Les deux mots de passe ne correspondent pas': "كلمتا المرور غير متطابقتين",
   'Au moins {n} caractères, dont une lettre et un chiffre.': "{n} أحرف على الأقل، منها حرف ورقم.",
 
@@ -639,7 +641,7 @@ export const ar: Record<string, string> = {
   'Réduire le menu': "تصغير القائمة",
   'Plateforme interne': "منصة داخلية",
   'Utilisez votre compte pour accéder au back-office RH.': "استخدم حسابك للدخول إلى لوحة إدارة الموارد البشرية.",
-  'L’accès est accordé par un administrateur. En cas de problème, contactez l’équipe RH.': "يمنح المسؤول صلاحية الدخول. في حال وجود مشكلة، اتصل بفريق الموارد البشرية.",
+  'L’accès est accordé par un administrateur. En cas de problème, contactez votre administrateur IT.': "يمنح المسؤول صلاحية الدخول. في حال وجود مشكلة، اتصل بمسؤول تقنية المعلومات (IT).",
   'ou': "أو",
   'Ouvrir le lecteur d’affichage': "فتح مشغل العرض",
   'Pour un écran de l’usine (mini PC) : affiche le contenu en plein écran.': "لشاشة في المصنع (حاسوب صغير): يعرض المحتوى بملء الشاشة.",

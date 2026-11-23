@@ -83,7 +83,7 @@ export function LoginPage() {
               </Button>
             </div>
 
-            <p className="mt-6 text-center text-sm text-slate-400">{t('L’accès est accordé par un administrateur. En cas de problème, contactez l’équipe RH.')}</p>
+            <p className="mt-6 text-center text-sm text-slate-400">{t('L’accès est accordé par un administrateur. En cas de problème, contactez votre administrateur IT.')}</p>
           </form>
 
           {/* Accès direct au lecteur, pour configurer un écran de l'usine (mini PC) */}

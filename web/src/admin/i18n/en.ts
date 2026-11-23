@@ -54,6 +54,8 @@ export const en: Record<string, string> = {
   'Confirmer le nouveau mot de passe': "Confirm new password",
   'Modifier le mot de passe': "Change password",
   'Mot de passe modifié.': "Password changed.",
+  'Enregistrée dans votre compte : vous la retrouvez sur tous les postes.': "Saved in your account: you will find it on every computer.",
+  'Langue inconnue': "Unknown language",
   'Les deux mots de passe ne correspondent pas': "The two passwords do not match",
   'Au moins {n} caractères, dont une lettre et un chiffre.': "At least {n} characters, including a letter and a digit.",
 
@@ -638,7 +640,7 @@ export const en: Record<string, string> = {
   'Réduire le menu': "Collapse menu",
   'Plateforme interne': "Internal platform",
   'Utilisez votre compte pour accéder au back-office RH.': "Use your account to access the HR back office.",
-  'L’accès est accordé par un administrateur. En cas de problème, contactez l’équipe RH.': "Access is granted by an administrator. If you have a problem, contact the HR team.",
+  'L’accès est accordé par un administrateur. En cas de problème, contactez votre administrateur IT.': "Access is granted by an administrator. If you have a problem, contact your IT administrator.",
   'ou': "or",
   'Ouvrir le lecteur d’affichage': "Open the display player",
   'Pour un écran de l’usine (mini PC) : affiche le contenu en plein écran.': "For a factory screen (mini PC): shows the content full screen.",

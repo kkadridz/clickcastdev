@@ -262,6 +262,8 @@ export const passwordChangeSchema = z.object({
   current: z.string().min(1, 'Mot de passe actuel obligatoire'),
   next: passwordSchema,
 });
+/** Langue de l'interface choisie dans « Mon compte ». */
+export const userLanguageSchema = z.object({ language: z.enum(LANGUAGES) });
 
 // ---------------------------------------------------------------------
 // Rôles et entités

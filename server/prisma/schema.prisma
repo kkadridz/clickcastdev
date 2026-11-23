@@ -65,6 +65,8 @@ model User {
   name             String
   passwordHash     String
   active           Boolean   @default(true)
+  /// Langue de l'interface (fr | ar | en) ; null = pas encore choisie → anglais
+  language         String?
   /// Limitation des tentatives de connexion
   failedLoginCount Int       @default(0)
   lockedUntil      DateTime?

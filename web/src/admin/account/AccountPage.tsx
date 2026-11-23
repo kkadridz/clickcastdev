@@ -74,6 +74,7 @@ export function AccountPage() {
           <dt className="text-slate-500">{t('Langue de l’interface')}</dt>
           <dd>
             <LanguageSwitcher className="flex gap-1" />
+            <p className="mt-1 text-xs text-slate-500">{t('Enregistrée dans votre compte : vous la retrouvez sur tous les postes.')}</p>
           </dd>
         </dl>
       </Card>

@@ -10,11 +10,11 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
-import { fieldErrors, loginSchema, passwordChangeSchema, type AuthUser } from '@baladna/shared';
+import { fieldErrors, loginSchema, passwordChangeSchema, userLanguageSchema, type AuthUser } from '@baladna/shared';
 import { prisma } from '../../db';
 import { loadGrants } from '../access/access';
 import { audit } from '../audit/audit';
-import { closeSession, openSession, requireAuth } from './session';
+import { closeSession, openSession, requireAuth, toLanguage } from './session';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
@@ -72,7 +72,13 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   await audit(req, 'LOGIN', 'User', user.id, undefined, user.id);
   openSession(res, user.id);
 
-  const body: AuthUser = { id: user.id, email: user.email, name: user.name, grants: await loadGrants(user.id) };
+  const body: AuthUser = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    language: toLanguage(user.language),
+    grants: await loadGrants(user.id),
+  };
   res.json(body);
 });
 
@@ -83,6 +89,17 @@ authRouter.post('/logout', (_req, res) => {
 
 authRouter.get('/me', requireAuth, (req, res) => {
   res.json(req.user);
+});
+
+/** Langue de l'interface : enregistrée dans le compte, retrouvée sur tous les postes. */
+authRouter.put('/language', requireAuth, async (req, res) => {
+  const parsed = userLanguageSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Langue inconnue' });
+    return;
+  }
+  await prisma.user.update({ where: { id: req.user!.id }, data: { language: parsed.data.language } });
+  res.status(204).end();
 });
 
 /** Changement de son propre mot de passe (mot de passe actuel exigé). */

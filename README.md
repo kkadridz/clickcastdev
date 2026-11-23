@@ -113,7 +113,8 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 Les privilèges des rôles système (sauf Super Admin) sont modifiables, et on peut créer ses propres
 rôles (bouton « Dupliquer » pour partir d'un rôle existant).
 - **Multilingue** : interface en français, arabe (de droite à gauche) et anglais, au choix de
-  chaque utilisateur (sélecteur en haut de page). Les contenus affichés sur les écrans ont
+  chaque utilisateur. **Anglais par défaut** ; la langue choisie (sélecteur en haut de page ou
+  « Mon compte ») est enregistrée dans le compte et retrouvée sur tous les postes. Les contenus affichés sur les écrans ont
   chacun leur propre langue (fr / ar / en).
 - **Sécurité** : mots de passe chiffrés (10 caractères min., lettre + chiffre), compte bloqué
   15 min après 5 échecs, 20 tentatives de connexion max par 15 min et par adresse IP.

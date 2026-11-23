@@ -9,9 +9,12 @@
  * Un texte absent d'un dictionnaire s'affiche en français (jamais de page cassée).
  * Vérification des oublis : npm run i18n:check
  *
- * La langue choisie est mémorisée dans le navigateur.
+ * Langue : anglais par défaut. Une fois connecté, l'utilisateur retrouve la
+ * langue enregistrée dans son compte (« Mon compte » ou sélecteur du haut),
+ * quel que soit le poste. Sur la page de connexion, le sélecteur ne change
+ * que l'affichage du moment.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ar } from './ar';
 import { en } from './en';
 
@@ -21,7 +24,6 @@ export const UI_LANG_NAMES: Record<UiLang, string> = { fr: 'Français', ar: 'ا�
 
 const DICTS: Record<Exclude<UiLang, 'fr'>, Record<string, string>> = { ar, en };
 const LOCALES: Record<UiLang, string> = { fr: 'fr-FR', ar: 'ar-DZ', en: 'en-GB' };
-const STORAGE_KEY = 'baladna.admin.lang';
 
 /** Messages contenant un nombre (erreurs de validation) : traduits par motif. */
 const PATTERNS: Array<[RegExp, Record<Exclude<UiLang, 'fr'>, string>]> = [
@@ -66,20 +68,20 @@ export function translate(lang: UiLang, text: string, vars?: Vars): string {
   return interpolate(text, vars);
 }
 
-function initialLang(): UiLang {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY) as UiLang | null;
-    if (saved && UI_LANGS.includes(saved)) return saved;
-  } catch {
-    // stockage indisponible
-  }
-  const nav = navigator.language.slice(0, 2);
-  return nav === 'ar' || nav === 'en' ? nav : 'fr';
-}
+/** Langue par défaut : l'anglais, tant que l'utilisateur n'en a pas choisi une dans son compte. */
+export const DEFAULT_UI_LANG: UiLang = 'en';
 
 interface I18n {
   lang: UiLang;
+  /** Change la langue affichée (sans l'enregistrer). */
   setLang: (lang: UiLang) => void;
+  /**
+   * Choix de l'utilisateur (sélecteur de langue) : affiché tout de suite et,
+   * s'il est connecté, enregistré dans son compte.
+   */
+  chooseLang: (lang: UiLang) => void;
+  /** Branche l'enregistrement du choix dans le compte (fourni par la session). */
+  setLangSaver: (saver: ((lang: UiLang) => void) | null) => void;
   /** Traduit un texte français (avec valeurs {nom} facultatives). */
   t: (text: string, vars?: Vars) => string;
   /** Code de langue pour les dates (Intl). */
@@ -92,7 +94,8 @@ interface I18n {
 const I18nContext = createContext<I18n | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<UiLang>(initialLang);
+  const [lang, setLang] = useState<UiLang>(DEFAULT_UI_LANG);
+  const saverRef = useRef<((lang: UiLang) => void) | null>(null);
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   // Sens d'écriture et langue de toute la page (l'arabe s'affiche de droite à gauche).
@@ -101,13 +104,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = dir;
   }, [lang, dir]);
 
-  const setLang = useCallback((l: UiLang) => {
-    setLangState(l);
-    try {
-      localStorage.setItem(STORAGE_KEY, l);
-    } catch {
-      // stockage indisponible
-    }
+  const chooseLang = useCallback((l: UiLang) => {
+    setLang(l);
+    saverRef.current?.(l);
+  }, []);
+  const setLangSaver = useCallback((saver: ((lang: UiLang) => void) | null) => {
+    saverRef.current = saver;
   }, []);
 
   const value = useMemo<I18n>(() => {
@@ -115,13 +117,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return {
       lang,
       setLang,
+      chooseLang,
+      setLangSaver,
       dir,
       locale,
       t: (text, vars) => translate(lang, text, vars),
       fmtDate: (iso, options = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) =>
         new Intl.DateTimeFormat(locale, options).format(new Date(iso)),
     };
-  }, [lang, setLang, dir]);
+  }, [lang, chooseLang, setLangSaver, dir]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
@@ -134,14 +138,14 @@ export function useT(): I18n {
 
 /** Sélecteur de langue (barre du haut, page de connexion). */
 export function LanguageSwitcher({ className }: { className?: string }) {
-  const { lang, setLang, t } = useT();
+  const { lang, chooseLang, t } = useT();
   return (
     <div className={className} role="group" aria-label={t('Langue de l’interface')}>
       {UI_LANGS.map((l) => (
         <button
           key={l}
           type="button"
-          onClick={() => setLang(l)}
+          onClick={() => chooseLang(l)}
           aria-pressed={lang === l}
           lang={l}
           className={

@@ -20,6 +20,8 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  /** Langue de l'interface choisie par l'utilisateur ; null = pas encore choisie (anglais). */
+  language: Language | null;
   grants: GrantDto[];
 }
 
