@@ -33,7 +33,7 @@ export function PairingScreen({ code, expiresAt }: { code: string; expiresAt: st
       </div>
 
       <p className="mt-14 max-w-[1300px] text-center text-4xl leading-snug opacity-95">
-        Dans le back-office RH, ouvrez <strong>Écrans et zones</strong>, cliquez sur <strong>Associer un écran</strong> et saisissez
+        Dans le Back-office, ouvrez <strong>Écrans et zones</strong>, cliquez sur <strong>Associer un écran</strong> et saisissez
         ce code.
       </p>
       <p className="mt-6 text-3xl opacity-70">

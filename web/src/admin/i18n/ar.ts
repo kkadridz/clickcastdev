@@ -640,7 +640,7 @@ export const ar: Record<string, string> = {
   'Agrandir le menu': "توسيع القائمة",
   'Réduire le menu': "تصغير القائمة",
   'Plateforme interne': "منصة داخلية",
-  'Utilisez votre compte pour accéder au back-office RH.': "استخدم حسابك للدخول إلى لوحة إدارة الموارد البشرية.",
+  'Utilisez votre compte pour accéder au Back-office.': "استخدم حسابك للدخول إلى لوحة الإدارة.",
   'L’accès est accordé par un administrateur. En cas de problème, contactez votre administrateur IT.': "يمنح المسؤول صلاحية الدخول. في حال وجود مشكلة، اتصل بمسؤول تقنية المعلومات (IT).",
   'ou': "أو",
   'Ouvrir le lecteur d’affichage': "فتح مشغل العرض",

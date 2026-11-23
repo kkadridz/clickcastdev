@@ -639,7 +639,7 @@ export const en: Record<string, string> = {
   'Agrandir le menu': "Expand menu",
   'Réduire le menu': "Collapse menu",
   'Plateforme interne': "Internal platform",
-  'Utilisez votre compte pour accéder au back-office RH.': "Use your account to access the HR back office.",
+  'Utilisez votre compte pour accéder au Back-office.': "Use your account to access the Back-office.",
   'L’accès est accordé par un administrateur. En cas de problème, contactez votre administrateur IT.': "Access is granted by an administrator. If you have a problem, contact your IT administrator.",
   'ou': "or",
   'Ouvrir le lecteur d’affichage': "Open the display player",

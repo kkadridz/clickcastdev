@@ -68,7 +68,7 @@ export function LoginPage() {
         <div className="w-full max-w-md">
           <form onSubmit={onSubmit} noValidate className="rounded-2xl border border-slate-200 bg-white p-8 shadow-xl sm:p-10">
             <h2 className="text-3xl font-extrabold text-brand-darker">{t('Connexion')}</h2>
-            <p className="mt-2 text-slate-500">{t('Utilisez votre compte pour accéder au back-office RH.')}</p>
+            <p className="mt-2 text-slate-500">{t('Utilisez votre compte pour accéder au Back-office.')}</p>
 
             <div className="mt-8 space-y-4">
               {message && <Alert kind="error">{message}</Alert>}
