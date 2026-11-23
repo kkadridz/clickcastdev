@@ -16,7 +16,7 @@ import { cleanIp } from '../../lib/ip';
 import { notifyAdmins } from '../../realtime';
 import { requireAuth } from '../auth/session';
 import { assignPairingCode, hashToken, newToken, requireScreen } from '../screens/tokens';
-import { buildSnapshot } from './snapshot';
+import { buildSnapshot, effectiveScheduleId } from './snapshot';
 
 export const playerRouter = Router();
 
@@ -76,7 +76,8 @@ playerRouter.get('/snapshot', requireScreen, async (req, res) => {
   }
   await prisma.screen.update({ where: { id: screen.id }, data: { lastSeenAt: new Date() } });
   notifyAdmins();
-  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ zoneId: screen.zoneId }));
+  const sleepScheduleId = await effectiveScheduleId(screen);
+  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ zoneId: screen.zoneId, sleepScheduleId }));
 });
 
 // --- Prévisualisation (back-office) -----------------------------------------------

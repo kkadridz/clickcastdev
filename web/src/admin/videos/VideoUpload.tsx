@@ -9,6 +9,7 @@ import { CircleAlert, Film, LoaderCircle, UploadCloud } from 'lucide-react';
 import { ACCEPTED_VIDEO_TYPES, MAX_VIDEO_MB, type MediaDto, type MediaInfoDto } from '@baladna/shared';
 import { api, ApiError, apiUploadWithProgress } from '../../lib/api';
 import { cn } from '../../slides/parts';
+import { useT } from '../i18n';
 import { Button } from '../ui';
 
 const POLL_MS = 1000;
@@ -18,7 +19,7 @@ const formatSize = (bytes: number) =>
 export const formatDuration = (sec: number | null) => {
   if (!sec) return '–';
   const s = Math.round(sec);
-  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
 function ProgressBar({ percent, label }: { percent: number; label: string }) {
@@ -45,6 +46,7 @@ export function VideoUpload({
   /** Informations du média (pour savoir si la vidéo est prête). */
   onInfo?: (info: MediaInfoDto | null) => void;
 }) {
+  const { t } = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [info, setInfo] = useState<MediaInfoDto | null>(null);
@@ -84,11 +86,11 @@ export function VideoUpload({
     if (!file) return;
     setError(null);
     if (!(ACCEPTED_VIDEO_TYPES as readonly string[]).includes(file.type)) {
-      setError('Format non accepté : choisissez une vidéo MP4 (ou MOV / WebM).');
+      setError(t('Format non accepté : choisissez une vidéo MP4 (ou MOV / WebM).'));
       return;
     }
     if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-      setError(`Vidéo trop lourde (${formatSize(file.size)}) : ${MAX_VIDEO_MB} Mo maximum.`);
+      setError(t('Vidéo trop lourde ({size}) : {max} Mo maximum.', { size: formatSize(file.size), max: MAX_VIDEO_MB }));
       return;
     }
     setUploadPercent(0);
@@ -96,7 +98,7 @@ export function VideoUpload({
       const media = await apiUploadWithProgress<MediaDto>('/media/video', file, setUploadPercent);
       onChange(media.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Envoi impossible');
+      setError(t(err instanceof ApiError ? err.message : 'Envoi impossible'));
     } finally {
       setUploadPercent(null);
       if (inputRef.current) inputRef.current.value = '';
@@ -111,8 +113,8 @@ export function VideoUpload({
   if (uploadPercent !== null) {
     return (
       <div className="rounded-lg border border-slate-200 p-5">
-        <ProgressBar percent={uploadPercent} label="Envoi de la vidéo…" />
-        <p className="mt-2 text-xs text-slate-500">Ne fermez pas cette page pendant l’envoi.</p>
+        <ProgressBar percent={uploadPercent} label={t('Envoi de la vidéo…')} />
+        <p className="mt-2 text-xs text-slate-500">{t('Ne fermez pas cette page pendant l’envoi.')}</p>
       </div>
     );
   }
@@ -140,8 +142,8 @@ export function VideoUpload({
           )}
         >
           <UploadCloud className="size-10 text-slate-400" />
-          <span className="font-semibold text-slate-700">Glissez une vidéo ici ou cliquez pour la choisir</span>
-          <span className="text-xs text-slate-500">MP4 recommandé · {MAX_VIDEO_MB} Mo maximum · compressée automatiquement en 1080p</span>
+          <span className="font-semibold text-slate-700">{t('Glissez une vidéo ici ou cliquez pour la choisir')}</span>
+          <span className="text-xs text-slate-500">{t('MP4 recommandé · {max} Mo maximum · compressée automatiquement en 1080p', { max: MAX_VIDEO_MB })}</span>
         </button>
         {error && <p className="mt-2 text-sm font-medium text-red-600">{error}</p>}
         {picker}
@@ -151,7 +153,7 @@ export function VideoUpload({
 
   const replace = (
     <Button variant="secondary" onClick={() => inputRef.current?.click()}>
-      <Film className="size-4" /> Choisir une autre vidéo
+      <Film className="size-4" /> {t('Choisir une autre vidéo')}
     </Button>
   );
 
@@ -160,11 +162,11 @@ export function VideoUpload({
     return (
       <div className="rounded-lg border border-slate-200 p-5">
         <div className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-700">
-          <LoaderCircle className="size-4 animate-spin" /> Compression en cours sur le serveur…
+          <LoaderCircle className="size-4 animate-spin" /> {t('Compression en cours sur le serveur…')}
         </div>
-        <ProgressBar percent={info?.progress ?? 0} label={info?.originalName ?? 'Vidéo'} />
+        <ProgressBar percent={info?.progress ?? 0} label={info?.originalName ?? t('Vidéo')} />
         <p className="mt-2 text-xs text-slate-500">
-          Vous pouvez déjà enregistrer : la vidéo sera diffusée automatiquement dès que la compression sera terminée.
+          {t('Vous pouvez déjà enregistrer : la vidéo sera diffusée automatiquement dès que la compression sera terminée.')}
         </p>
       </div>
     );
@@ -175,7 +177,7 @@ export function VideoUpload({
     return (
       <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-5">
         <p className="flex items-center gap-2 text-sm font-medium text-red-700">
-          <CircleAlert className="size-4" /> {info.errorMessage ?? 'La compression a échoué.'}
+          <CircleAlert className="size-4" /> {t(info.errorMessage ?? 'La compression a échoué.')}
         </p>
         {replace}
         {picker}

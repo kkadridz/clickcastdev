@@ -29,6 +29,7 @@ import {
   videoInputSchema,
   type AnnouncementData,
   type ContentKind,
+  type ContentStatsDto,
   type ContentStatus,
   type SaveAction,
   type VideoData,
@@ -197,6 +198,17 @@ contentsRouter.get('/', async (req, res) => {
     orderBy: [{ updatedAt: 'desc' }],
   });
   res.json(items.map(toContentDto));
+});
+
+// --- Compteurs pour le menu (contenus en attente de validation) ----------
+// Placée avant "/:id" pour ne pas être confondue avec un identifiant.
+contentsRouter.get('/stats', async (_req, res) => {
+  const [pendingAnnouncements, pendingVideos] = await Promise.all([
+    prisma.content.count({ where: { kind: 'ANNOUNCEMENT', status: 'PENDING' } }),
+    prisma.content.count({ where: { kind: 'VIDEO', status: 'PENDING' } }),
+  ]);
+  const body: ContentStatsDto = { pendingAnnouncements, pendingVideos };
+  res.json(body);
 });
 
 // --- Détail ------------------------------------------------------------

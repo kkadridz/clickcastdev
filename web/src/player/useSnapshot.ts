@@ -23,6 +23,16 @@ import { authHeader, SNAPSHOT_KEY } from './session';
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const PREVIEW_REFRESH_MS = 15_000;
 
+/** État de veille courant, transmis avec le signal de vie (supervision). */
+let sleepingNow = false;
+const SLEEP_EVENT = 'baladna:sleep-changed';
+/** Appelé par l'affichage quand l'écran entre en veille ou en sort. */
+export function reportSleeping(sleeping: boolean) {
+  if (sleeping === sleepingNow) return;
+  sleepingNow = sleeping;
+  window.dispatchEvent(new Event(SLEEP_EVENT)); // signal de vie immédiat
+}
+
 function loadCached(): PlayerSnapshot | null {
   try {
     const raw = localStorage.getItem(SNAPSHOT_KEY);
@@ -100,8 +110,13 @@ export function useSnapshot(source: SnapshotSource | null): SnapshotState {
 
     const socket = io('/player', { auth: { token } });
     const heartbeat = () =>
-      socket.emit(PLAYER_EVENTS.heartbeat, { appVersion: __APP_VERSION__, resolution: `${screen.width}x${screen.height}` });
+      socket.emit(PLAYER_EVENTS.heartbeat, {
+        appVersion: __APP_VERSION__,
+        resolution: `${screen.width}x${screen.height}`,
+        sleeping: sleepingNow,
+      });
     const beat = setInterval(heartbeat, HEARTBEAT_INTERVAL_MS);
+    window.addEventListener(SLEEP_EVENT, heartbeat);
 
     socket.on('connect', () => {
       setOnline(true);
@@ -132,6 +147,7 @@ export function useSnapshot(source: SnapshotSource | null): SnapshotState {
     return () => {
       clearInterval(timer);
       clearInterval(beat);
+      window.removeEventListener(SLEEP_EVENT, heartbeat);
       socket.disconnect();
       window.removeEventListener('online', onNetworkBack);
     };

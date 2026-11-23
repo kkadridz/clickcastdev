@@ -8,6 +8,7 @@ import { canPublish, type ContentDto, type ContentStatus } from '@baladna/shared
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
 import { useUser } from '../auth';
+import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass, inputClass } from '../ui';
 import { BroadcastBadge, StatusBadge, TypeBadge } from './badges';
 
@@ -21,20 +22,19 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'REJECTED', label: 'Refusées' },
 ];
 
-const fmt = (iso: string) =>
-  new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-
 export function ListPage() {
   const user = useUser();
+  const { t, fmtDate } = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [items, setItems] = useState<ContentDto[] | null>(null);
-  const [filter, setFilter] = useState<Filter>('ALL');
+  const [filter, setFilter] = useState<Filter>(canPublish(user.role) && location.search.includes('pending') ? 'PENDING' : 'ALL');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(
-    (location.state as { flash?: string } | null)?.flash ? { kind: 'success', text: (location.state as { flash: string }).flash } : null,
-  );
+  const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(() => {
+    const flash = (location.state as { flash?: string } | null)?.flash;
+    return flash ? { kind: 'success', text: flash } : null;
+  });
 
   const load = useCallback(async () => {
     try {
@@ -60,9 +60,7 @@ export function ListPage() {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (items ?? []).filter(
-      (i) => (filter === 'ALL' || i.status === filter) && (!q || i.title.toLowerCase().includes(q)),
-    );
+    return (items ?? []).filter((i) => (filter === 'ALL' || i.status === filter) && (!q || i.title.toLowerCase().includes(q)));
   }, [items, filter, search]);
 
   /** Lance une action sur une annonce, puis recharge la liste. */
@@ -81,17 +79,17 @@ export function ListPage() {
   }
 
   const approve = (c: ContentDto) =>
-    run(c.id, () => api(`/contents/${c.id}/approve`, { method: 'POST' }), `« ${c.title} » est validée et diffusée.`);
+    run(c.id, () => api(`/contents/${c.id}/approve`, { method: 'POST' }), t('« {title} » est validée et diffusée.', { title: c.title }));
 
   const reject = (c: ContentDto) => {
-    const reason = window.prompt(`Motif du refus de « ${c.title} » :`);
+    const reason = window.prompt(t('Motif du refus de « {title} » :', { title: c.title }));
     if (!reason?.trim()) return;
-    void run(c.id, () => api(`/contents/${c.id}/reject`, { method: 'POST', body: { reason } }), `« ${c.title} » a été refusée.`);
+    void run(c.id, () => api(`/contents/${c.id}/reject`, { method: 'POST', body: { reason } }), t('« {title} » a été refusée.', { title: c.title }));
   };
 
   const remove = (c: ContentDto) => {
-    if (!window.confirm(`Supprimer définitivement « ${c.title} » ?`)) return;
-    void run(c.id, () => api(`/contents/${c.id}`, { method: 'DELETE' }), `« ${c.title} » a été supprimée.`);
+    if (!window.confirm(t('Supprimer définitivement « {title} » ?', { title: c.title }))) return;
+    void run(c.id, () => api(`/contents/${c.id}`, { method: 'DELETE' }), t('« {title} » a été supprimée.', { title: c.title }));
   };
 
   const validator = canPublish(user.role);
@@ -100,11 +98,11 @@ export function ListPage() {
     <div className="mx-auto max-w-7xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Annonces</h1>
-          <p className="text-sm text-slate-500">Seules les annonces validées et dans leur période d’affichage passent sur les écrans.</p>
+          <h1 className="text-2xl font-bold">{t('Annonces')}</h1>
+          <p className="text-sm text-slate-500">{t('Seules les annonces validées et dans leur période d’affichage passent sur les écrans.')}</p>
         </div>
         <Link to="/annonces/nouvelle" className={buttonClass('primary')}>
-          <Plus className="size-4" /> Nouvelle annonce
+          <Plus className="size-4" /> {t('Nouvelle annonce')}
         </Link>
       </div>
 
@@ -121,25 +119,16 @@ export function ListPage() {
               key={f.id}
               type="button"
               onClick={() => setFilter(f.id)}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-sm font-medium',
-                filter === f.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900',
-              )}
+              className={cn('rounded-md px-3 py-1.5 text-sm font-medium', filter === f.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900')}
             >
-              {f.label}
-              <span className="ms-1.5 text-xs text-slate-400">{counts[f.id] ?? 0}</span>
+              {t(f.label)}
+              <span className={cn('ms-1.5 text-xs', f.id === 'PENDING' && counts.PENDING ? 'font-bold text-amber-600' : 'text-slate-400')}>{counts[f.id] ?? 0}</span>
             </button>
           ))}
         </div>
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute start-3 top-2.5 size-4 text-slate-400" />
-          <input
-            type="search"
-            placeholder="Rechercher un titre…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className={cn(inputClass(), 'ps-9')}
-          />
+          <input type="search" placeholder={t('Rechercher un titre…')} value={search} onChange={(e) => setSearch(e.target.value)} className={cn(inputClass(), 'ps-9')} />
         </div>
       </div>
 
@@ -147,16 +136,16 @@ export function ListPage() {
         {items === null ? (
           <Spinner />
         ) : visible.length === 0 ? (
-          <p className="py-16 text-center text-sm text-slate-500">Aucune annonce.</p>
+          <p className="py-16 text-center text-sm text-slate-500">{t('Aucune annonce.')}</p>
         ) : (
           <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-start text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
-                <th className="px-4 py-3 text-start">Annonce</th>
-                <th className="px-4 py-3 text-start">Période d’affichage</th>
-                <th className="px-4 py-3 text-start">Statut</th>
-                <th className="px-4 py-3 text-start">Durée · Priorité</th>
-                <th className="px-4 py-3 text-start">Auteur</th>
+                <th className="px-4 py-3 text-start">{t('Annonce')}</th>
+                <th className="px-4 py-3 text-start">{t('Période d’affichage')}</th>
+                <th className="px-4 py-3 text-start">{t('Statut')}</th>
+                <th className="px-4 py-3 text-start">{t('Durée · Priorité')}</th>
+                <th className="px-4 py-3 text-start">{t('Auteur')}</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -168,43 +157,53 @@ export function ListPage() {
                     <Link to={`/annonces/${c.id}`} className="mt-1 block font-semibold text-slate-800 hover:text-brand">
                       <span dir="auto">{c.title}</span>
                     </Link>
-                    <span className="text-xs text-slate-400 uppercase">{c.language}</span>
+                    <span className="text-xs text-slate-400 uppercase">
+                      {c.language}
+                      {!c.targetAll && ` · ${t('{n} zone(s)', { n: c.zoneIds.length })}`}
+                    </span>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                    <div>Du {fmt(c.startAt)}</div>
-                    <div className="text-slate-400">{c.endAt ? `au ${fmt(c.endAt)}` : 'sans date de fin'}</div>
+                    <div>{t('Du {date}', { date: fmtDate(c.startAt) })}</div>
+                    <div className="text-slate-400">{c.endAt ? t('au {date}', { date: fmtDate(c.endAt) }) : t('sans date de fin')}</div>
                   </td>
                   <td className="space-y-1 px-4 py-3">
-                    <div><StatusBadge status={c.status} /></div>
+                    <div>
+                      <StatusBadge status={c.status} />
+                    </div>
                     <BroadcastBadge content={c} />
                     {c.status === 'REJECTED' && c.rejectionReason && (
-                      <div className="max-w-56 text-xs text-red-700">Motif : {c.rejectionReason}</div>
+                      <div className="max-w-56 text-xs text-red-700">
+                        {t('Motif :')} {c.rejectionReason}
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                    {c.durationSec} s · {c.priority}
+                    {/* Chiffres et unités : toujours de gauche à droite (sinon inversés en arabe). */}
+                    <span dir="ltr">
+                      {c.durationSec} s · {c.priority}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-slate-600">
                     <div>{c.createdBy.name}</div>
-                    <div className="text-xs text-slate-400">modifiée le {fmt(c.updatedAt)}</div>
+                    <div className="text-xs text-slate-400">{t('modifiée le {date}', { date: fmtDate(c.updatedAt) })}</div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
                       {validator && c.status === 'PENDING' && (
                         <>
-                          <Button variant="success" className="px-2.5" onClick={() => void approve(c)} title="Valider et diffuser">
-                            <Check className="size-4" /> Valider
+                          <Button variant="success" className="px-2.5" onClick={() => void approve(c)} title={t('Valider et diffuser')}>
+                            <Check className="size-4" /> {t('Valider')}
                           </Button>
-                          <Button variant="danger" className="px-2.5" onClick={() => reject(c)} title="Refuser">
+                          <Button variant="danger" className="px-2.5" onClick={() => reject(c)} title={t('Refuser')}>
                             <X className="size-4" />
                           </Button>
                         </>
                       )}
-                      <Link to={`/annonces/${c.id}`} className={buttonClass('ghost', 'px-2.5')} title="Modifier">
+                      <Link to={`/annonces/${c.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                         <Pencil className="size-4" />
                       </Link>
                       {(validator || c.status !== 'APPROVED') && (
-                        <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" onClick={() => remove(c)} title="Supprimer">
+                        <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" onClick={() => remove(c)} title={t('Supprimer')}>
                           <Trash2 className="size-4" />
                         </Button>
                       )}

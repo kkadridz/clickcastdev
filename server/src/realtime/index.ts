@@ -21,6 +21,9 @@ let io: Server | null = null;
 /** Nombre de connexions ouvertes par écran (un écran connecté est "en ligne"). */
 const connectedScreens = new Map<string, number>();
 export const isScreenConnected = (screenId: string) => (connectedScreens.get(screenId) ?? 0) > 0;
+/** Écrans en veille d'après leur dernier signal de vie. */
+const sleepingScreens = new Set<string>();
+export const isScreenSleeping = (screenId: string) => sleepingScreens.has(screenId);
 
 const clip = (v: unknown, max = 40) => (typeof v === 'string' ? v.slice(0, max) : null);
 
@@ -46,6 +49,8 @@ export function setupRealtime(httpServer: HttpServer): Server {
     notifyAdmins();
 
     socket.on(PLAYER_EVENTS.heartbeat, async (payload: Partial<HeartbeatPayload> | undefined) => {
+      if (payload?.sleeping) sleepingScreens.add(screenId);
+      else sleepingScreens.delete(screenId);
       await prisma.screen.updateMany({
         where: { id: screenId },
         data: { lastSeenAt: new Date(), appVersion: clip(payload?.appVersion), resolution: clip(payload?.resolution, 20) },
@@ -56,7 +61,10 @@ export function setupRealtime(httpServer: HttpServer): Server {
     socket.on('disconnect', () => {
       const left = (connectedScreens.get(screenId) ?? 1) - 1;
       if (left > 0) connectedScreens.set(screenId, left);
-      else connectedScreens.delete(screenId);
+      else {
+        connectedScreens.delete(screenId);
+        sleepingScreens.delete(screenId);
+      }
       notifyAdmins();
     });
   });

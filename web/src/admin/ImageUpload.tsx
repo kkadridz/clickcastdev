@@ -7,6 +7,7 @@ import { ImagePlus, Trash2, UserRound } from 'lucide-react';
 import type { MediaDto } from '@baladna/shared';
 import { ApiError, apiUpload } from '../lib/api';
 import { cn } from '../slides/parts';
+import { useT } from './i18n';
 import { Button } from './ui';
 
 const ACCEPT = 'image/jpeg,image/png,image/webp';
@@ -23,6 +24,7 @@ export function ImageUpload({
   variant: 'photo' | 'image';
   label?: string;
 }) {
+  const { t } = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,18 +64,18 @@ export function ImageUpload({
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" loading={uploading} onClick={() => inputRef.current?.click()}>
-            {value ? 'Remplacer' : (label ?? (isPhoto ? 'Ajouter une photo' : 'Ajouter une image'))}
+            {value ? t('Remplacer') : (label ?? (isPhoto ? t('Ajouter une photo') : t('Ajouter une image')))}
           </Button>
           {value && !uploading && (
-            <Button variant="ghost" onClick={() => onChange(null)} aria-label="Retirer l’image">
+            <Button variant="ghost" onClick={() => onChange(null)} aria-label={t('Retirer l’image')}>
               <Trash2 className="size-4" />
             </Button>
           )}
         </div>
         {error ? (
-          <p className="mt-1 text-xs font-medium text-red-600">{error}</p>
+          <p className="mt-1 text-xs font-medium text-red-600">{t(error)}</p>
         ) : (
-          <p className="mt-1 text-xs text-slate-500">JPEG, PNG ou WebP · 15 Mo max · compressée automatiquement</p>
+          <p className="mt-1 text-xs text-slate-500">{t('JPEG, PNG ou WebP · 15 Mo max · compressée automatiquement')}</p>
         )}
       </div>
       <input ref={inputRef} type="file" accept={ACCEPT} hidden onChange={(e) => void onFile(e.target.files?.[0])} />

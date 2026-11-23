@@ -26,11 +26,14 @@ import {
 } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
-import { disconnectScreen, isScreenConnected, notifyPlayers, notifyScreen } from '../../realtime';
+import { disconnectScreen, isScreenConnected, isScreenSleeping, notifyPlayers, notifyScreen } from '../../realtime';
 import { audit } from '../audit/audit';
 import { requireAuth, requireRole } from '../auth/session';
 
-const screenInclude = { zone: { select: { id: true, name: true } } } satisfies Prisma.ScreenInclude;
+const screenInclude = {
+  zone: { select: { id: true, name: true } },
+  sleepSchedule: { select: { id: true, name: true } },
+} satisfies Prisma.ScreenInclude;
 type ScreenRow = Prisma.ScreenGetPayload<{ include: typeof screenInclude }>;
 
 function toScreenDto(s: ScreenRow): ScreenDto {
@@ -41,7 +44,9 @@ function toScreenDto(s: ScreenRow): ScreenDto {
     name: s.name,
     location: s.location,
     zone: s.zone,
+    sleepSchedule: s.sleepSchedule,
     online: isScreenConnected(s.id) && recentlySeen,
+    sleeping: isScreenSleeping(s.id),
     lastSeenAt: s.lastSeenAt?.toISOString() ?? null,
     ipAddress: s.ipAddress,
     appVersion: s.appVersion,
@@ -53,6 +58,11 @@ function toScreenDto(s: ScreenRow): ScreenDto {
 /** Vérifie que la zone indiquée existe (ou qu'aucune zone n'est indiquée). */
 async function zoneExists(zoneId: string | null) {
   return !zoneId || (await prisma.zone.count({ where: { id: zoneId } })) > 0;
+}
+
+/** Vérifie que le planning de veille indiqué existe (ou qu'aucun n'est indiqué). */
+async function scheduleExists(id: string | null) {
+  return !id || (await prisma.sleepSchedule.count({ where: { id } })) > 0;
 }
 
 // =========================================================================
@@ -76,19 +86,19 @@ screensRouter.post('/pair', requireRole('ADMIN'), async (req, res) => {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
-  const { code, name, location, zoneId } = parsed.data;
+  const { code, name, location, zoneId, sleepScheduleId } = parsed.data;
   const pending = await prisma.screen.findUnique({ where: { pairingCode: code } });
   if (!pending || pending.status !== 'PENDING' || !pending.pairingExpiresAt || pending.pairingExpiresAt < new Date()) {
     res.status(404).json({ error: 'Code inconnu ou expiré : vérifiez le code affiché sur l’écran', fields: { code: 'Code inconnu ou expiré' } });
     return;
   }
-  if (!(await zoneExists(zoneId))) {
-    res.status(400).json({ error: 'Zone introuvable', fields: { zoneId: 'Zone introuvable' } });
+  if (!(await zoneExists(zoneId)) || !(await scheduleExists(sleepScheduleId))) {
+    res.status(400).json({ error: 'Zone ou planning introuvable' });
     return;
   }
   const screen = await prisma.screen.update({
     where: { id: pending.id },
-    data: { status: 'ACTIVE', name, location, zoneId, pairingCode: null, pairingExpiresAt: null },
+    data: { status: 'ACTIVE', name, location, zoneId, sleepScheduleId, pairingCode: null, pairingExpiresAt: null },
     include: screenInclude,
   });
   await audit(req, 'PAIR', 'Screen', screen.id, { name, zone: screen.zone?.name ?? null });
@@ -107,8 +117,8 @@ screensRouter.put('/:id', requireRole('ADMIN'), async (req, res) => {
     res.status(404).json({ error: 'Écran introuvable' });
     return;
   }
-  if (!(await zoneExists(parsed.data.zoneId))) {
-    res.status(400).json({ error: 'Zone introuvable', fields: { zoneId: 'Zone introuvable' } });
+  if (!(await zoneExists(parsed.data.zoneId)) || !(await scheduleExists(parsed.data.sleepScheduleId))) {
+    res.status(400).json({ error: 'Zone ou planning introuvable' });
     return;
   }
   const screen = await prisma.screen.update({ where: { id: existing.id }, data: parsed.data, include: screenInclude });
@@ -137,13 +147,17 @@ screensRouter.delete('/:id', requireRole('ADMIN'), async (req, res) => {
 export const zonesRouter = Router();
 zonesRouter.use(requireAuth);
 
-const zoneDto = (z: { id: string; name: string; description: string | null; _count: { screens: number } }): ZoneDto => ({
+const zoneCount = {
+  _count: { select: { screens: { where: { status: 'ACTIVE' } } } },
+  sleepSchedule: { select: { id: true, name: true } },
+} satisfies Prisma.ZoneInclude;
+const zoneDto = (z: Prisma.ZoneGetPayload<{ include: typeof zoneCount }>): ZoneDto => ({
   id: z.id,
   name: z.name,
   description: z.description,
   screenCount: z._count.screens,
+  sleepSchedule: z.sleepSchedule,
 });
-const zoneCount = { _count: { select: { screens: { where: { status: 'ACTIVE' } } } } } satisfies Prisma.ZoneInclude;
 
 zonesRouter.get('/', async (_req, res) => {
   const zones = await prisma.zone.findMany({ include: zoneCount, orderBy: { name: 'asc' } });
@@ -158,6 +172,10 @@ zonesRouter.post('/', requireRole('ADMIN'), async (req, res) => {
   }
   if (await prisma.zone.findUnique({ where: { name: parsed.data.name } })) {
     res.status(409).json({ error: 'Cette zone existe déjà', fields: { name: 'Nom déjà utilisé' } });
+    return;
+  }
+  if (!(await scheduleExists(parsed.data.sleepScheduleId))) {
+    res.status(400).json({ error: 'Planning introuvable' });
     return;
   }
   const zone = await prisma.zone.create({ data: parsed.data, include: zoneCount });
@@ -177,8 +195,13 @@ zonesRouter.put('/:id', requireRole('ADMIN'), async (req, res) => {
     res.status(409).json({ error: 'Cette zone existe déjà', fields: { name: 'Nom déjà utilisé' } });
     return;
   }
+  if (!(await scheduleExists(parsed.data.sleepScheduleId))) {
+    res.status(400).json({ error: 'Planning introuvable' });
+    return;
+  }
   const zone = await prisma.zone.update({ where: { id }, data: parsed.data, include: zoneCount });
-  await audit(req, 'UPDATE', 'Zone', zone.id, { name: zone.name });
+  await audit(req, 'UPDATE', 'Zone', zone.id, { name: zone.name, sleepSchedule: zone.sleepSchedule?.name ?? null });
+  notifyPlayers(); // le planning de veille des écrans de la zone a pu changer
   res.json(zoneDto(zone));
 });
 

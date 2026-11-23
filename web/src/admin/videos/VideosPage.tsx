@@ -8,13 +8,14 @@ import { canPublish, type ContentDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { BroadcastBadge, StatusBadge } from '../announcements/badges';
 import { useUser } from '../auth';
+import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass } from '../ui';
 import { formatDuration } from './VideoUpload';
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export function VideosPage() {
   const user = useUser();
+  const { t, fmtDate: fmt } = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [items, setItems] = useState<ContentDto[] | null>(null);
@@ -62,11 +63,11 @@ export function VideosPage() {
     <div className="mx-auto max-w-7xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Vidéos</h1>
-          <p className="text-sm text-slate-500">Les vidéos validées s’intercalent dans la rotation des annonces, lues sans son par défaut.</p>
+          <h1 className="text-2xl font-bold">{t('Vidéos')}</h1>
+          <p className="text-sm text-slate-500">{t('Les vidéos validées s’intercalent dans la rotation des annonces, lues sans son par défaut.')}</p>
         </div>
         <Link to="/videos/nouvelle" className={buttonClass('primary')}>
-          <Plus className="size-4" /> Ajouter une vidéo
+          <Plus className="size-4" /> {t('Ajouter une vidéo')}
         </Link>
       </div>
 
@@ -81,7 +82,7 @@ export function VideosPage() {
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-slate-500">
           <Clapperboard className="mx-auto size-10 text-slate-300" />
-          <p className="mt-2">Aucune vidéo pour l’instant.</p>
+          <p className="mt-2">{t('Aucune vidéo pour l’instant.')}</p>
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -90,11 +91,11 @@ export function VideosPage() {
               <Link to={`/videos/${v.id}`} className="relative block aspect-video bg-slate-900">
                 {v.video?.status === 'PROCESSING' ? (
                   <span className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80">
-                    <LoaderCircle className="size-5 animate-spin" /> Compression en cours…
+                    <LoaderCircle className="size-5 animate-spin" /> {t('Compression en cours…')}
                   </span>
                 ) : v.video?.status === 'FAILED' ? (
                   <span className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-red-300">
-                    <CircleAlert className="size-5" /> Échec de la compression
+                    <CircleAlert className="size-5" /> {t('Échec de la compression')}
                   </span>
                 ) : (
                   v.video?.thumbnailUrl && <img src={v.video.thumbnailUrl} alt="" className="h-full w-full object-cover" />
@@ -104,7 +105,7 @@ export function VideosPage() {
                     {formatDuration(v.video.durationSec)}
                   </span>
                 )}
-                <span className="absolute start-2 bottom-2 rounded bg-black/70 p-1 text-white" title={v.muted ? 'Sans son' : 'Avec le son'}>
+                <span className="absolute start-2 bottom-2 rounded bg-black/70 p-1 text-white" title={v.muted ? t('Sans son') : t('Avec le son')}>
                   {v.muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
                 </span>
               </Link>
@@ -117,39 +118,39 @@ export function VideosPage() {
                   <BroadcastBadge content={v} />
                 </div>
                 <p className="text-xs text-slate-500">
-                  Du {fmt(v.startAt)} {v.endAt ? `au ${fmt(v.endAt)}` : '· sans date de fin'} · priorité {v.priority}
+                  {t('Du {date}', { date: fmt(v.startAt) })} {v.endAt ? t('au {date}', { date: fmt(v.endAt) }) : `· ${t('sans date de fin')}`} · {t('priorité {n}', { n: v.priority })}
                 </p>
-                {v.status === 'REJECTED' && v.rejectionReason && <p className="text-xs text-red-700">Motif : {v.rejectionReason}</p>}
+                {v.status === 'REJECTED' && v.rejectionReason && <p className="text-xs text-red-700">{t('Motif :')} {v.rejectionReason}</p>}
                 <div className="flex justify-end gap-1 pt-1">
                   {validator && v.status === 'PENDING' && (
                     <>
-                      <Button variant="success" className="px-2.5" onClick={() => void run(() => api(`/contents/${v.id}/approve`, { method: 'POST' }), `« ${v.title} » est validée.`)}>
-                        <Check className="size-4" /> Valider
+                      <Button variant="success" className="px-2.5" onClick={() => void run(() => api(`/contents/${v.id}/approve`, { method: 'POST' }), t('« {title} » est validée.', { title: v.title }))}>
+                        <Check className="size-4" /> {t('Valider')}
                       </Button>
                       <Button
                         variant="danger"
                         className="px-2.5"
-                        title="Refuser"
+                        title={t('Refuser')}
                         onClick={() => {
-                          const reason = window.prompt(`Motif du refus de « ${v.title} » :`);
-                          if (reason?.trim()) void run(() => api(`/contents/${v.id}/reject`, { method: 'POST', body: { reason } }), `« ${v.title} » a été refusée.`);
+                          const reason = window.prompt(t('Motif du refus de « {title} » :', { title: v.title }));
+                          if (reason?.trim()) void run(() => api(`/contents/${v.id}/reject`, { method: 'POST', body: { reason } }), t('« {title} » a été refusée.', { title: v.title }));
                         }}
                       >
                         <X className="size-4" />
                       </Button>
                     </>
                   )}
-                  <Link to={`/videos/${v.id}`} className={buttonClass('ghost', 'px-2.5')} title="Modifier">
+                  <Link to={`/videos/${v.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                     <Pencil className="size-4" />
                   </Link>
                   {(validator || v.status !== 'APPROVED') && (
                     <Button
                       variant="ghost"
                       className="px-2.5 text-red-600 hover:bg-red-50"
-                      title="Supprimer"
+                      title={t('Supprimer')}
                       onClick={() => {
-                        if (window.confirm(`Supprimer définitivement la vidéo « ${v.title} » ?`))
-                          void run(() => api(`/contents/${v.id}`, { method: 'DELETE' }), `« ${v.title} » a été supprimée.`);
+                        if (window.confirm(t('Supprimer définitivement la vidéo « {title} » ?', { title: v.title })))
+                          void run(() => api(`/contents/${v.id}`, { method: 'DELETE' }), t('« {title} » a été supprimée.', { title: v.title }));
                       }}
                     >
                       <Trash2 className="size-4" />

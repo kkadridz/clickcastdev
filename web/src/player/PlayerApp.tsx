@@ -8,10 +8,13 @@
  *    (contenu d'une zone, avec la session RH, sans appairage).
  *
  * Paramètre de test : /player/?type=EVENT (ou VIDEO) n'affiche que ce type.
+ *
+ * Mise en veille : hors des plages d'allumage du planning de l'écran, écran
+ * noir (rien n'est lu). L'heure prise en compte est celle du mini PC.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Eye } from 'lucide-react';
-import { ANNOUNCEMENT_TYPES, type AnnouncementType } from '@baladna/shared';
+import { ANNOUNCEMENT_TYPES, isAwake, type AnnouncementType } from '@baladna/shared';
 import { AlertOverlay } from '../slides/AlertOverlay';
 import { Header, HEADER_HEIGHT } from './Header';
 import { IdleScreen } from './IdleScreen';
@@ -21,7 +24,7 @@ import { useScreenSession } from './session';
 import { Stage, STAGE_HEIGHT } from './Stage';
 import { Ticker, TICKER_HEIGHT } from './Ticker';
 import { isActive, useNow } from './useNow';
-import { usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
+import { reportSleeping, usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
 
 const params = new URLSearchParams(window.location.search);
 const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | null;
@@ -79,10 +82,19 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
     [snapshot, now],
   );
 
+  // Mise en veille planifiée (jamais en aperçu). Une alerte urgente réveille l'écran.
+  const sleeping = !preview && !isAwake(snapshot?.sleep, now);
+  useEffect(() => reportSleeping(sleeping), [sleeping]);
+
+  if (sleeping && !snapshot?.alert) {
+    // Écran noir : rien n'est affiché ni lu (vidéos arrêtées).
+    return <div className="fixed inset-0 bg-black" aria-label="Écran en veille" />;
+  }
+
   return (
     <Stage>
       <div className="flex h-full flex-col">
-        <Header online={online} />
+        <Header online={online} safety={snapshot?.safety ?? null} />
         <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - TICKER_HEIGHT }}>
           <Rotation items={items} now={now} />
         </main>

@@ -67,8 +67,33 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Alerte urgente** (tous les rôles) : remplace immédiatement l'affichage de **tous** les
   écrans jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
   rouge le rappelle sur toutes les pages du back-office tant qu'elle est active.
-- **Sécurité** : mots de passe chiffrés, compte bloqué 15 min après 5 échecs,
-  20 tentatives de connexion max par 15 min et par adresse IP, historique des actions.
+- **Jours sans accident** : compteur affiché en haut des écrans (calculé chaque jour, même
+  hors ligne), bouton « Déclarer un accident », record, correction manuelle.
+- **Mise en veille planifiée** (Administrateur) : plannings hebdomadaires (plages pouvant passer
+  minuit), affectés à une zone ou à un écran ; écran noir hors des plages ; une alerte urgente
+  réveille l'écran ; état « En veille » dans la supervision.
+- **Utilisateurs et rôles** (Administrateur) : création de comptes, rôle, désactivation,
+  réinitialisation du mot de passe. Chacun peut changer son mot de passe dans « Mon compte ».
+  Les Validateurs voient le nombre de contenus en attente dans le menu.
+
+  | Rôle | Peut… |
+  |---|---|
+  | Éditeur RH | créer annonces, vidéos, messages ; soumettre à validation ; déclencher une alerte |
+  | Validateur | + valider / refuser, publier directement, compteur sécurité, historique |
+  | Administrateur | + écrans, zones, veille, utilisateurs |
+
+- **Historique** (Administrateur, Validateur) : toutes les actions (qui, quoi, quand), avec filtres.
+- **Multilingue** : interface en français, arabe (de droite à gauche) et anglais, au choix de
+  chaque utilisateur (sélecteur en haut de page). Les contenus affichés sur les écrans ont
+  chacun leur propre langue (fr / ar / en).
+- **Sécurité** : mots de passe chiffrés (10 caractères min., lettre + chiffre), compte bloqué
+  15 min après 5 échecs, 20 tentatives de connexion max par 15 min et par adresse IP.
+
+## Traductions
+
+Les textes du back-office sont écrits en français dans le code, entourés de `t('…')`.
+Leurs traductions sont dans `web/src/admin/i18n/ar.ts` et `en.ts`.
+Après avoir ajouté ou modifié un texte : `npm run i18n:check` liste les traductions manquantes.
 
 ## Lecteur d'affichage (écrans)
 
@@ -103,6 +128,7 @@ Après une modification du code, refaites `npm run build`.
 | `npm run dev` | Lance le serveur (port 3000) et l'interface (port 5173) |
 | `npm run build` puis `npm start` | Version compilée sur le port 3000 (hors ligne actif) |
 | `npm run typecheck` | Vérifie le code TypeScript |
+| `npm run i18n:check` | Vérifie que tous les textes sont traduits (arabe, anglais) |
 | `npm run db:migrate` | Après modification de `server/prisma/schema.prisma` : met à jour la base |
 | `npm run db:studio` | Ouvre un explorateur visuel de la base de données |
 

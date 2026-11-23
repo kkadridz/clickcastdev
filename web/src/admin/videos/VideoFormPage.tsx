@@ -18,6 +18,7 @@ import {
 import { api, ApiError } from '../../lib/api';
 import { emptyForm, toDateTimeInput } from '../announcements/formState';
 import { BroadcastBadge, StatusBadge } from '../announcements/badges';
+import { useT } from '../i18n';
 import { PublishActions } from '../PublishActions';
 import { ZoneTargetField } from '../ZoneTargetField';
 import { Alert, Card, Field, Spinner, inputClass } from '../ui';
@@ -56,6 +57,7 @@ export function VideoFormPage() {
   const { id } = useParams();
   const isNew = !id;
   const navigate = useNavigate();
+  const { t } = useT();
   const [form, setForm] = useState<VideoForm | null>(isNew ? newForm() : null);
   const [original, setOriginal] = useState<ContentDto | null>(null);
   const [mediaInfo, setMediaInfo] = useState<MediaInfoDto | null>(null);
@@ -112,11 +114,13 @@ export function VideoFormPage() {
     setSaving(action);
     try {
       const saved = await api<ContentDto>(isNew ? '/contents' : `/contents/${id}`, { method: isNew ? 'POST' : 'PUT', body: input });
-      const processing = saved.video?.status === 'PROCESSING' ? ' (diffusion dès la fin de la compression)' : '';
       const flash = {
-        PUBLISH: `« ${saved.title} » est publiée${processing}.`,
-        SUBMIT: `« ${saved.title} » est envoyée en validation.`,
-        DRAFT: `« ${saved.title} » est enregistrée comme brouillon.`,
+        PUBLISH:
+          saved.video?.status === 'PROCESSING'
+            ? t('« {title} » est publiée (diffusion dès la fin de la compression).', { title: saved.title })
+            : t('« {title} » est publiée.', { title: saved.title }),
+        SUBMIT: t('« {title} » est envoyée en validation.', { title: saved.title }),
+        DRAFT: t('« {title} » est enregistrée comme brouillon.', { title: saved.title }),
       }[action];
       navigate('/videos', { state: { flash } });
     } catch (e) {
@@ -130,11 +134,11 @@ export function VideoFormPage() {
   }
 
   async function remove() {
-    if (!original || !window.confirm(`Supprimer définitivement la vidéo « ${original.title} » ?`)) return;
+    if (!original || !window.confirm(t('Supprimer définitivement la vidéo « {title} » ?', { title: original.title }))) return;
     setSaving('DELETE');
     try {
       await api(`/contents/${original.id}`, { method: 'DELETE' });
-      navigate('/videos', { state: { flash: `« ${original.title} » a été supprimée.` } });
+      navigate('/videos', { state: { flash: t('« {title} » a été supprimée.', { title: original.title }) } });
     } catch (e) {
       setMessage(e instanceof ApiError ? e.message : 'Suppression impossible');
       setSaving(null);
@@ -144,14 +148,14 @@ export function VideoFormPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <Link to="/videos" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
-        <ArrowLeft className="size-4" /> Retour aux vidéos
+        <ArrowLeft className="size-4 rtl:rotate-180" /> {t('Retour aux vidéos')}
       </Link>
       <div>
-        <h1 className="text-2xl font-bold">{isNew ? 'Nouvelle vidéo' : 'Modifier la vidéo'}</h1>
+        <h1 className="text-2xl font-bold">{isNew ? t('Nouvelle vidéo') : t('Modifier la vidéo')}</h1>
         {original && (
           <div className="mt-1 flex items-center gap-2 text-sm text-slate-500">
             <StatusBadge status={original.status} /> <BroadcastBadge content={original} />
-            <span>· ajoutée par {original.createdBy.name}</span>
+            <span>· {t('ajoutée par {name}', { name: original.createdBy.name })}</span>
           </div>
         )}
       </div>
@@ -162,27 +166,27 @@ export function VideoFormPage() {
         </Alert>
       )}
       {original?.status === 'REJECTED' && original.rejectionReason && (
-        <Alert kind="info">Refusée par {original.validatedBy?.name} : « {original.rejectionReason} ».</Alert>
+        <Alert kind="info">{t('Refusée par {name} : « {reason} ».', { name: original.validatedBy?.name ?? '—', reason: original.rejectionReason })}</Alert>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-6">
-          <Card title="Vidéo">
+          <Card title={t('Vidéo')}>
             <VideoUpload videoId={form.videoId} onChange={(videoId) => set({ videoId })} onInfo={setMediaInfo} />
-            {errors.videoId && <p className="mt-2 text-sm font-medium text-red-600">{errors.videoId}</p>}
+            {errors.videoId && <p className="mt-2 text-sm font-medium text-red-600">{t(errors.videoId)}</p>}
           </Card>
 
-          <Card title="Informations">
+          <Card title={t('Informations')}>
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
-                <Field label="Titre" required error={errors.title} hint="Sert à retrouver la vidéo (non affiché à l’écran)">
+                <Field label={t('Titre')} required error={errors.title} hint={t('Sert à retrouver la vidéo (non affiché à l’écran)')}>
                   <input dir="auto" value={form.title} onChange={(e) => set({ title: e.target.value })} className={inputClass(!!errors.title)} />
                 </Field>
-                <Field label="Langue">
+                <Field label={t('Langue de la vidéo')}>
                   <select value={form.language} onChange={(e) => set({ language: e.target.value as Language })} className={inputClass()}>
                     {LANGUAGES.map((l) => (
                       <option key={l} value={l}>
-                        {LANGUAGE_LABELS[l]}
+                        {t(LANGUAGE_LABELS[l])}
                       </option>
                     ))}
                   </select>
@@ -192,32 +196,32 @@ export function VideoFormPage() {
                 <input type="checkbox" checked={!form.muted} onChange={(e) => set({ muted: !e.target.checked })} className="mt-0.5 size-4 accent-brand" />
                 <span className="text-sm">
                   <span className="flex items-center gap-1.5 font-medium text-slate-800">
-                    {form.muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />} Lire avec le son
+                    {form.muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />} {t('Lire avec le son')}
                   </span>
                   <span className="text-slate-500">
-                    Désactivé par défaut. Le navigateur de l’écran peut bloquer le son : la vidéo est alors lue sans son.
+                    {t('Désactivé par défaut. Le navigateur de l’écran peut bloquer le son : la vidéo est alors lue sans son.')}
                   </span>
                 </span>
               </label>
             </div>
           </Card>
 
-          <Card title="Diffusion">
+          <Card title={t('Diffusion')}>
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Début d’affichage" required error={errors.startAt}>
+              <Field label={t('Début d’affichage')} required error={errors.startAt}>
                 <input type="datetime-local" value={form.startAt} onChange={(e) => set({ startAt: e.target.value })} className={inputClass(!!errors.startAt)} />
               </Field>
-              <Field label="Fin d’affichage" error={errors.endAt} hint="Vide : sans fin">
+              <Field label={t('Fin d’affichage')} error={errors.endAt} hint={t('Vide : sans fin')}>
                 <input type="datetime-local" value={form.endAt} onChange={(e) => set({ endAt: e.target.value })} className={inputClass(!!errors.endAt)} />
               </Field>
-              <Field label={`Priorité : ${form.priority}`} hint="0 = normale · 10 = passe en premier">
+              <Field label={t('Priorité : {n}', { n: form.priority })} hint={t('0 = normale · 10 = passe en premier')}>
                 <input type="range" min={0} max={10} value={form.priority} onChange={(e) => set({ priority: e.target.value })} className="mt-2 w-full accent-brand" />
               </Field>
             </div>
             <div className="mt-4">
               <ZoneTargetField targetAll={form.targetAll} zoneIds={form.zoneIds} onChange={set} error={errors.zoneIds} />
             </div>
-            <p className="mt-3 text-xs text-slate-500">La vidéo est lue en entier à chaque passage, puis la rotation continue.</p>
+            <p className="mt-3 text-xs text-slate-500">{t('La vidéo est lue en entier à chaque passage, puis la rotation continue.')}</p>
           </Card>
         </div>
 

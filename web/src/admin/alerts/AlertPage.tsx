@@ -15,6 +15,7 @@ import {
 import { api, ApiError } from '../../lib/api';
 import { AlertOverlay } from '../../slides/AlertOverlay';
 import { cn } from '../../slides/parts';
+import { useT } from '../i18n';
 import { useActiveAlert } from '../realtime';
 import { Alert, Button, Card, Field, inputClass } from '../ui';
 
@@ -46,7 +47,6 @@ const PRESETS: Array<{ label: string } & Required<AlertInput>> = [
   },
 ];
 
-const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
 /** Aperçu 1920x1080 réduit à la largeur disponible. */
 function ScreenPreview({ children }: { children: ReactNode }) {
@@ -69,6 +69,8 @@ function ScreenPreview({ children }: { children: ReactNode }) {
 }
 
 export function AlertPage() {
+  const { t, fmtDate } = useT();
+  const fmt = (iso: string) => fmtDate(iso, { dateStyle: 'short', timeStyle: 'short' });
   const [active, setActive] = useActiveAlert();
   const [history, setHistory] = useState<AlertDto[]>([]);
   const [form, setForm] = useState<Required<AlertInput>>({ level: 'EVACUATION', title: '', message: '' });
@@ -86,14 +88,14 @@ export function AlertPage() {
       return;
     }
     setErrors({});
-    const replace = active ? `\nL’alerte en cours (« ${active.title} ») sera remplacée.` : '';
-    if (!window.confirm(`Afficher l’alerte « ${form.title} » sur TOUS les écrans immédiatement ?${replace}`)) return;
+    const replace = active ? `\n${t('L’alerte en cours (« {title} ») sera remplacée.', { title: active.title })}` : '';
+    if (!window.confirm(`${t('Afficher l’alerte « {title} » sur TOUS les écrans immédiatement ?', { title: form.title })}${replace}`)) return;
     setBusy(true);
     setMessage(null);
     try {
       const created = await api<AlertDto>('/alerts', { method: 'POST', body: parsed.data });
       setActive(created);
-      setMessage({ kind: 'success', text: 'Alerte diffusée sur tous les écrans.' });
+      setMessage({ kind: 'success', text: t('Alerte diffusée sur tous les écrans.') });
     } catch (err) {
       setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Diffusion impossible' });
     } finally {
@@ -102,12 +104,12 @@ export function AlertPage() {
   }
 
   async function clear() {
-    if (!active || !window.confirm(`Retirer l’alerte « ${active.title} » ? Les écrans reprendront l’affichage normal.`)) return;
+    if (!active || !window.confirm(t('Retirer l’alerte « {title} » ? Les écrans reprendront l’affichage normal.', { title: active.title }))) return;
     setBusy(true);
     try {
       await api('/alerts/clear', { method: 'POST' });
       setActive(null);
-      setMessage({ kind: 'success', text: 'Alerte retirée : les écrans ont repris l’affichage normal.' });
+      setMessage({ kind: 'success', text: t('Alerte retirée : les écrans ont repris l’affichage normal.') });
     } catch (err) {
       setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Retrait impossible' });
     } finally {
@@ -119,10 +121,10 @@ export function AlertPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-red-700">
-          <Siren className="size-7" /> Alerte urgente
+          <Siren className="size-7" /> {t('Alerte urgente')}
         </h1>
         <p className="text-sm text-slate-500">
-          L’alerte remplace immédiatement l’affichage de <strong>tous les écrans</strong>, jusqu’à ce qu’elle soit retirée.
+          {t('L’alerte remplace immédiatement l’affichage de tous les écrans, jusqu’à ce qu’elle soit retirée.')}
         </p>
       </div>
 
@@ -139,39 +141,39 @@ export function AlertPage() {
             <Siren className="size-8 animate-pulse" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-bold tracking-wide text-red-700 uppercase">Alerte en cours · {ALERT_LEVEL_LABELS[active.level]}</div>
+            <div className="text-xs font-bold tracking-wide text-red-700 uppercase">{t('Alerte en cours')} · {t(ALERT_LEVEL_LABELS[active.level])}</div>
             <div dir="auto" className="text-xl font-bold text-slate-900">{active.title}</div>
             <div className="text-sm text-slate-600">
-              Déclenchée le {fmt(active.activatedAt)} par {active.activatedBy?.name ?? '—'}
+              {t('Déclenchée le {date} par {name}', { date: fmt(active.activatedAt), name: active.activatedBy?.name ?? '—' })}
             </div>
           </div>
           <Button variant="success" className="px-5 py-3 text-base" loading={busy} onClick={() => void clear()}>
-            <ShieldCheck className="size-5" /> Retirer l’alerte
+            <ShieldCheck className="size-5" /> {t('Retirer l’alerte')}
           </Button>
         </section>
       ) : (
         active === null && (
           <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            <ShieldCheck className="size-4" /> Aucune alerte en cours : les écrans affichent le contenu normal.
+            <ShieldCheck className="size-4" /> {t('Aucune alerte en cours : les écrans affichent le contenu normal.')}
           </div>
         )
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Card title="Nouvelle alerte">
+        <Card title={t('Nouvelle alerte')}>
           <div className="space-y-4">
             <div>
-              <span className="mb-1 block text-sm font-medium text-slate-700">Modèles</span>
+              <span className="mb-1 block text-sm font-medium text-slate-700">{t('Modèles')}</span>
               <div className="flex flex-wrap gap-2">
                 {PRESETS.map((p) => (
-                  <Button key={p.label} variant="secondary" className="py-1.5 text-xs" onClick={() => setForm({ level: p.level, title: p.title, message: p.message })}>
-                    {p.label}
+                  <Button key={p.label} variant="secondary" className="py-1.5 text-xs" onClick={() => setForm({ level: p.level, title: t(p.title), message: p.message ? t(p.message) : '' })}>
+                    {t(p.label)}
                   </Button>
                 ))}
               </div>
             </div>
             <fieldset>
-              <legend className="mb-1 block text-sm font-medium text-slate-700">Niveau</legend>
+              <legend className="mb-1 block text-sm font-medium text-slate-700">{t('Niveau')}</legend>
               <div className="grid grid-cols-3 gap-2">
                 {ALERT_LEVELS.map((level) => {
                   const { icon: Icon, color } = LEVEL_STYLE[level];
@@ -184,45 +186,45 @@ export function AlertPage() {
                     >
                       <input type="radio" className="sr-only" checked={selected} onChange={() => setForm({ ...form, level })} />
                       <Icon className="size-6" />
-                      {ALERT_LEVEL_LABELS[level]}
+                      {t(ALERT_LEVEL_LABELS[level])}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
-            <Field label="Titre" required error={errors.title} hint={`${form.title.length}/80 – lisible de loin : court et direct`}>
+            <Field label={t('Titre')} required error={errors.title} hint={`${form.title.length}/80 – ${t('lisible de loin : court et direct')}`}>
               <input dir="auto" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={inputClass(!!errors.title)} />
             </Field>
-            <Field label="Consignes" error={errors.message} hint={`${form.message.length}/300`}>
+            <Field label={t('Consignes')} error={errors.message} hint={`${form.message.length}/300`}>
               <textarea dir="auto" rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={inputClass(!!errors.message)} />
             </Field>
             <Button className="w-full bg-red-600 py-3 text-base hover:bg-red-700" loading={busy} onClick={() => void trigger()}>
-              <Siren className="size-5" /> Diffuser sur tous les écrans
+              <Siren className="size-5" /> {t('Diffuser sur tous les écrans')}
             </Button>
           </div>
         </Card>
 
-        <Card title="Aperçu à l’écran">
+        <Card title={t('Aperçu à l’écran')}>
           <ScreenPreview>
-            <AlertOverlay alert={{ id: 'preview', level: form.level, title: form.title || 'Titre de l’alerte', message: form.message, activatedAt: new Date().toISOString() }} />
+            <AlertOverlay alert={{ id: 'preview', level: form.level, title: form.title || t('Titre de l’alerte'), message: form.message, activatedAt: new Date().toISOString() }} />
           </ScreenPreview>
         </Card>
       </div>
 
-      <Card title="Historique">
+      <Card title={t('Historique')}>
         {history.length === 0 ? (
-          <p className="text-sm text-slate-500">Aucune alerte n’a encore été déclenchée.</p>
+          <p className="text-sm text-slate-500">{t('Aucune alerte n’a encore été déclenchée.')}</p>
         ) : (
           <ul className="divide-y divide-slate-100 text-sm">
             {history.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-3 py-2">
                 <span className="w-36 font-semibold" style={{ color: LEVEL_STYLE[a.level].color }}>
-                  {ALERT_LEVEL_LABELS[a.level]}
+                  {t(ALERT_LEVEL_LABELS[a.level])}
                 </span>
                 <span dir="auto" className="min-w-40 flex-1 font-medium text-slate-800">{a.title}</span>
                 <span className="text-slate-500">
                   {fmt(a.activatedAt)} ({a.activatedBy?.name ?? '—'}) →{' '}
-                  {a.clearedAt ? `${fmt(a.clearedAt)} (${a.clearedBy?.name ?? '—'})` : <strong className="text-red-600">en cours</strong>}
+                  {a.clearedAt ? `${fmt(a.clearedAt)} (${a.clearedBy?.name ?? '—'})` : <strong className="text-red-600">{t('en cours')}</strong>}
                 </span>
               </li>
             ))}

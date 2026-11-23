@@ -7,6 +7,7 @@ import type {
   Language,
   Role,
 } from './constants';
+import type { SleepRuleDto } from './time';
 
 // ---------------------------------------------------------------------
 // Back-office
@@ -153,6 +154,12 @@ export interface PlayerAlert {
   activatedAt: string;
 }
 
+/** Compteur "jours sans accident" (le nombre de jours est calculé par l'écran). */
+export interface PlayerSafety {
+  lastAccidentAt: string;
+  recordDays: number;
+}
+
 /** Paquet complet reçu par un écran. */
 export interface PlayerSnapshot {
   generatedAt: string;
@@ -160,6 +167,10 @@ export interface PlayerSnapshot {
   ticker: PlayerTickerMessage[];
   /** Alerte urgente en cours (null si aucune). */
   alert: PlayerAlert | null;
+  /** Compteur sécurité (null si masqué). */
+  safety: PlayerSafety | null;
+  /** Plages d'allumage de l'écran (null = toujours allumé). */
+  sleep: SleepRuleDto[] | null;
 }
 
 /** Réponse à une demande d'appairage (écran neuf). */
@@ -192,6 +203,8 @@ export const PLAYER_EVENTS = {
 export interface HeartbeatPayload {
   appVersion: string;
   resolution: string;
+  /** Écran en veille (planning) au moment du signal. */
+  sleeping: boolean;
 }
 
 /** Événements temps réel envoyés au back-office (espace Socket.IO /admin). */
@@ -211,6 +224,7 @@ export interface ZoneDto {
   name: string;
   description: string | null;
   screenCount: number;
+  sleepSchedule: { id: string; name: string } | null;
 }
 
 export interface ScreenDto {
@@ -218,6 +232,10 @@ export interface ScreenDto {
   name: string;
   location: string | null;
   zone: { id: string; name: string } | null;
+  /** Planning propre à l'écran (sinon : celui de sa zone). */
+  sleepSchedule: { id: string; name: string } | null;
+  /** En veille selon son planning (dernier signal reçu). */
+  sleeping: boolean;
   /** En ligne : connecté en temps réel et signal de vie reçu depuis moins de 2 minutes. */
   online: boolean;
   lastSeenAt: string | null;
@@ -225,6 +243,57 @@ export interface ScreenDto {
   appVersion: string | null;
   resolution: string | null;
   createdAt: string;
+}
+
+export interface SleepScheduleDto {
+  id: string;
+  name: string;
+  rules: SleepRuleDto[];
+  zoneCount: number;
+  screenCount: number;
+}
+
+export interface UserDto {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  active: boolean;
+  lockedUntil: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogDto {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown> | null;
+  user: { id: string; name: string } | null;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface AuditPageDto {
+  items: AuditLogDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface SafetyDto {
+  lastAccidentAt: string;
+  recordDays: number;
+  visible: boolean;
+  /** Jours sans accident à ce jour (calculé par le serveur). */
+  currentDays: number;
+}
+
+/** Compteurs pour le menu (contenus en attente de validation). */
+export interface ContentStatsDto {
+  pendingAnnouncements: number;
+  pendingVideos: number;
 }
 
 export interface AlertDto extends PlayerAlert {

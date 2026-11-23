@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
-import { fieldErrors, loginSchema, type AuthUser, type Role } from '@baladna/shared';
+import { fieldErrors, loginSchema, passwordChangeSchema, type AuthUser, type Role } from '@baladna/shared';
 import { prisma } from '../../db';
 import { audit } from '../audit/audit';
 import { closeSession, openSession, requireAuth } from './session';
@@ -82,4 +82,21 @@ authRouter.post('/logout', (_req, res) => {
 
 authRouter.get('/me', requireAuth, (req, res) => {
   res.json(req.user);
+});
+
+/** Changement de son propre mot de passe (mot de passe actuel exigé). */
+authRouter.post('/password', requireAuth, loginLimiter, async (req, res) => {
+  const parsed = passwordChangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
+  if (!(await bcrypt.compare(parsed.data.current, user.passwordHash))) {
+    res.status(400).json({ error: 'Mot de passe actuel incorrect', fields: { current: 'Mot de passe actuel incorrect' } });
+    return;
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(parsed.data.next, 12) } });
+  await audit(req, 'PASSWORD_CHANGE', 'User', user.id);
+  res.status(204).end();
 });

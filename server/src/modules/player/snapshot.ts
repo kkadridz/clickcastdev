@@ -14,6 +14,7 @@ import type { AlertLevel, Language, PlayerAlert, PlayerSnapshot } from '@baladna
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { toPlayerContent } from '../contents/mapper';
+import { getSafety } from '../safety/routes';
 
 const LOOKAHEAD_DAYS = 7;
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -23,6 +24,15 @@ export interface SnapshotOptions {
   zoneId: string | null | 'ALL';
   /** Prévisualisation : inclure aussi les contenus en attente de validation. */
   includePending?: boolean;
+  /** Planning de veille de l'écran (le sien, sinon celui de sa zone) ; null = toujours allumé. */
+  sleepScheduleId?: string | null;
+}
+
+/** Planning de veille effectif d'un écran : le sien, sinon celui de sa zone. */
+export async function effectiveScheduleId(screen: { sleepScheduleId: string | null; zoneId: string | null }) {
+  if (screen.sleepScheduleId) return screen.sleepScheduleId;
+  if (!screen.zoneId) return null;
+  return (await prisma.zone.findUnique({ where: { id: screen.zoneId }, select: { sleepScheduleId: true } }))?.sleepScheduleId ?? null;
 }
 
 /** Alerte urgente en cours (au format envoyé aux écrans). */
@@ -31,7 +41,7 @@ export async function activeAlert(): Promise<PlayerAlert | null> {
   return a ? { id: a.id, level: a.level as AlertLevel, title: a.title, message: a.message, activatedAt: a.activatedAt.toISOString() } : null;
 }
 
-export async function buildSnapshot({ zoneId, includePending = false }: SnapshotOptions): Promise<PlayerSnapshot> {
+export async function buildSnapshot({ zoneId, includePending = false, sleepScheduleId = null }: SnapshotOptions): Promise<PlayerSnapshot> {
   const now = new Date();
   const horizon = new Date(now.getTime() + LOOKAHEAD_DAYS * 24 * 3600 * 1000);
 
@@ -40,7 +50,7 @@ export async function buildSnapshot({ zoneId, includePending = false }: Snapshot
   const tickerTarget: Prisma.TickerMessageWhereInput =
     zoneId === 'ALL' ? {} : zoneId ? { OR: [{ targetAll: true }, { zones: { some: { zoneId } } }] } : { targetAll: true };
 
-  const [contents, ticker, alert] = await Promise.all([
+  const [contents, ticker, alert, safety, rules] = await Promise.all([
     prisma.content.findMany({
       where: {
         status: includePending ? { in: ['APPROVED', 'PENDING'] } : 'APPROVED',
@@ -67,6 +77,10 @@ export async function buildSnapshot({ zoneId, includePending = false }: Snapshot
       orderBy: { sortOrder: 'asc' },
     }),
     activeAlert(),
+    getSafety(),
+    sleepScheduleId
+      ? prisma.sleepRule.findMany({ where: { scheduleId: sleepScheduleId }, orderBy: [{ dayOfWeek: 'asc' }, { onTime: 'asc' }] })
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -80,5 +94,7 @@ export async function buildSnapshot({ zoneId, includePending = false }: Snapshot
       endAt: iso(t.endAt),
     })),
     alert,
+    safety: safety.visible ? { lastAccidentAt: safety.lastAccidentAt.toISOString(), recordDays: safety.recordDays } : null,
+    sleep: rules && rules.length ? rules.map((r) => ({ dayOfWeek: r.dayOfWeek, onTime: r.onTime, offTime: r.offTime })) : null,
   };
 }

@@ -4,6 +4,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { cn } from '../slides/parts';
+import { useT } from './i18n';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success';
 
@@ -70,6 +71,7 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
+  const { t } = useT();
   return (
     <label className={cn('block', className)}>
       <span className="mb-1 block text-sm font-medium text-slate-700">
@@ -78,7 +80,7 @@ export function Field({
       </span>
       {children}
       {error ? (
-        <span className="mt-1 block text-xs font-medium text-red-600">{error}</span>
+        <span className="mt-1 block text-xs font-medium text-red-600">{t(error)}</span>
       ) : (
         hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>
       )}
@@ -108,17 +110,19 @@ export function Badge({ children, className, style }: { children: ReactNode; cla
   );
 }
 
-export function Spinner({ label = 'Chargement…' }: { label?: string }) {
+export function Spinner({ label }: { label?: string }) {
+  const { t } = useT();
   return (
     <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
       <LoaderCircle className="size-5 animate-spin" />
-      {label}
+      {label ?? t('Chargement…')}
     </div>
   );
 }
 
-/** Bandeau de message (succès / erreur). */
+/** Bandeau de message (succès / erreur). Un texte simple est traduit automatiquement. */
 export function Alert({ kind, children, onClose }: { kind: 'error' | 'success' | 'info'; children: ReactNode; onClose?: () => void }) {
+  const { t } = useT();
   const styles = {
     error: 'border-red-200 bg-red-50 text-red-800',
     success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -126,9 +130,9 @@ export function Alert({ kind, children, onClose }: { kind: 'error' | 'success' |
   }[kind];
   return (
     <div role={kind === 'error' ? 'alert' : 'status'} className={cn('flex items-start justify-between gap-4 rounded-lg border px-4 py-3 text-sm', styles)}>
-      <div>{children}</div>
+      <div>{typeof children === 'string' ? t(children) : children}</div>
       {onClose && (
-        <button type="button" onClick={onClose} className="font-bold opacity-60 hover:opacity-100" aria-label="Fermer">
+        <button type="button" onClick={onClose} className="font-bold opacity-60 hover:opacity-100" aria-label={t('Fermer')}>
           ×
         </button>
       )}

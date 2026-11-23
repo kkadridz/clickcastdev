@@ -21,6 +21,7 @@ import { cn } from '../../slides/parts';
 import { toDateTimeInput } from '../announcements/formState';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { ZoneTargetField } from '../ZoneTargetField';
+import { useT } from '../i18n';
 
 // --- Formulaire d'un message ---------------------------------------------------
 interface Draft {
@@ -60,6 +61,7 @@ function MessageForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const { t } = useT();
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
   async function submit(e: FormEvent) {
@@ -90,29 +92,29 @@ function MessageForm({
     <form onSubmit={submit} noValidate className="space-y-4">
       {error && <Alert kind="error">{error}</Alert>}
       <div className="grid gap-4 md:grid-cols-[1fr_200px]">
-        <Field label="Message" required error={errors.text} hint={`${draft.text.length}/${TICKER_MAX_LENGTH} – une phrase courte se lit mieux`}>
-          <input dir="auto" value={draft.text} onChange={(e) => set({ text: e.target.value })} className={inputClass(!!errors.text)} placeholder="Ex. Rappel : le port des EPI est obligatoire." />
+        <Field label={t('Message')} required error={errors.text} hint={`${draft.text.length}/${TICKER_MAX_LENGTH} – ${t('une phrase courte se lit mieux')}`}>
+          <input dir="auto" value={draft.text} onChange={(e) => set({ text: e.target.value })} className={inputClass(!!errors.text)} placeholder={t('Ex. Rappel : le port des EPI est obligatoire.')} />
         </Field>
-        <Field label="Langue">
+        <Field label={t('Langue du message')}>
           <select value={draft.language} onChange={(e) => set({ language: e.target.value as Language })} className={inputClass()}>
             {LANGUAGES.map((l) => (
               <option key={l} value={l}>
-                {LANGUAGE_LABELS[l]}
+                {t(LANGUAGE_LABELS[l])}
               </option>
             ))}
           </select>
         </Field>
       </div>
       <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
-        <Field label="Afficher à partir du" error={errors.startAt} hint="Vide : tout de suite">
+        <Field label={t('Afficher à partir du')} error={errors.startAt} hint={t('Vide : tout de suite')}>
           <input type="datetime-local" value={draft.startAt} onChange={(e) => set({ startAt: e.target.value })} className={inputClass(!!errors.startAt)} />
         </Field>
-        <Field label="Jusqu’au" error={errors.endAt} hint="Vide : sans fin">
+        <Field label={t('Jusqu’au')} error={errors.endAt} hint={t('Vide : sans fin')}>
           <input type="datetime-local" value={draft.endAt} onChange={(e) => set({ endAt: e.target.value })} className={inputClass(!!errors.endAt)} />
         </Field>
         <label className="flex items-center gap-2 pb-7 text-sm font-medium text-slate-700">
           <input type="checkbox" checked={draft.active} onChange={(e) => set({ active: e.target.checked })} className="size-4 accent-brand" />
-          Activé
+          {t('Activé')}
         </label>
       </div>
       <ZoneTargetField targetAll={draft.targetAll} zoneIds={draft.zoneIds} onChange={set} error={errors.zoneIds} />
@@ -122,7 +124,7 @@ function MessageForm({
         </Button>
         {onCancel && (
           <Button variant="ghost" onClick={onCancel}>
-            Annuler
+            {t('Annuler')}
           </Button>
         )}
       </div>
@@ -152,19 +154,19 @@ function TickerPreview({ messages }: { messages: TickerMessageDto[] }) {
 
 // --- État de diffusion d'un message -------------------------------------------
 function StateBadge({ m, now }: { m: TickerMessageDto; now: Date }) {
-  if (!m.active) return <Badge className="bg-slate-100 text-slate-500">Désactivé</Badge>;
-  if (m.startAt && new Date(m.startAt) > now) return <Badge className="bg-sky-100 text-sky-800">Programmé</Badge>;
-  if (m.endAt && new Date(m.endAt) < now) return <Badge className="bg-slate-100 text-slate-500">Expiré</Badge>;
-  return <Badge className="bg-emerald-600 text-white">À l’écran</Badge>;
+  const { t } = useT();
+  if (!m.active) return <Badge className="bg-slate-100 text-slate-500">{t('Désactivé')}</Badge>;
+  if (m.startAt && new Date(m.startAt) > now) return <Badge className="bg-sky-100 text-sky-800">{t('Programmé')}</Badge>;
+  if (m.endAt && new Date(m.endAt) < now) return <Badge className="bg-slate-100 text-slate-500">{t('Expiré')}</Badge>;
+  return <Badge className="bg-emerald-600 text-white">{t('À l’écran')}</Badge>;
 }
-
-const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 // --- Page ---------------------------------------------------------------------
 export function TickerPage() {
   const [items, setItems] = useState<TickerMessageDto[] | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const { t, fmtDate: fmt } = useT();
   const now = new Date();
 
   const load = useCallback(async () => {
@@ -204,15 +206,15 @@ export function TickerPage() {
   };
 
   const remove = (m: TickerMessageDto) => {
-    if (!window.confirm(`Supprimer le message « ${m.text} » ?`)) return;
-    void run(() => api(`/ticker/${m.id}`, { method: 'DELETE' }), 'Message supprimé.');
+    if (!window.confirm(t('Supprimer le message « {text} » ?', { text: m.text }))) return;
+    void run(() => api(`/ticker/${m.id}`, { method: 'DELETE' }), t('Message supprimé.'));
   };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Bandeau défilant</h1>
-        <p className="text-sm text-slate-500">Messages courts qui défilent en boucle en bas des écrans. Les changements sont diffusés immédiatement.</p>
+        <h1 className="text-2xl font-bold">{t('Bandeau défilant')}</h1>
+        <p className="text-sm text-slate-500">{t('Messages courts qui défilent en boucle en bas des écrans. Les changements sont diffusés immédiatement.')}</p>
       </div>
 
       {message && (
@@ -221,27 +223,29 @@ export function TickerPage() {
         </Alert>
       )}
 
-      <Card title={`Aperçu – ${live.length} message(s) à l’écran maintenant`}>
-        <TickerPreview messages={live} />
+      <Card title={t('Aperçu – {n} message(s) à l’écran maintenant', { n: live.length })}>
+        <div dir="ltr">
+          <TickerPreview messages={live} />
+        </div>
       </Card>
 
-      <Card title="Nouveau message">
+      <Card title={t('Nouveau message')}>
         <MessageForm
           initial={emptyDraft()}
-          submitLabel="Ajouter au bandeau"
+          submitLabel={t('Ajouter au bandeau')}
           onSubmit={async (input) => {
             // Une erreur ici remonte au formulaire (affichée sous les champs, saisie conservée).
             await api('/ticker', { method: 'POST', body: input });
-            await run(async () => undefined, 'Message ajouté au bandeau.');
+            await run(async () => undefined, t('Message ajouté au bandeau.'));
           }}
         />
       </Card>
 
-      <Card title="Messages (dans l’ordre de défilement)">
+      <Card title={t('Messages (dans l’ordre de défilement)')}>
         {items === null ? (
           <Spinner />
         ) : items.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-500">Aucun message.</p>
+          <p className="py-8 text-center text-sm text-slate-500">{t('Aucun message.')}</p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {items.map((m, i) =>
@@ -249,22 +253,22 @@ export function TickerPage() {
                 <li key={m.id} className="py-4">
                   <MessageForm
                     initial={fromDto(m)}
-                    submitLabel="Enregistrer"
+                    submitLabel={t('Enregistrer')}
                     onCancel={() => setEditingId(null)}
                     onSubmit={async (input) => {
                       await api(`/ticker/${m.id}`, { method: 'PUT', body: input });
                       setEditingId(null);
-                      await run(async () => undefined, 'Message modifié.');
+                      await run(async () => undefined, t('Message modifié.'));
                     }}
                   />
                 </li>
               ) : (
                 <li key={m.id} className={cn('flex items-center gap-3 py-3', !m.active && 'opacity-60')}>
                   <div className="flex flex-col">
-                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label="Monter">
+                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Monter')}>
                       <ArrowUp className="size-4" />
                     </button>
-                    <button type="button" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label="Descendre">
+                    <button type="button" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Descendre')}>
                       <ArrowDown className="size-4" />
                     </button>
                   </div>
@@ -274,11 +278,11 @@ export function TickerPage() {
                     type="button"
                     role="switch"
                     aria-checked={m.active}
-                    aria-label={m.active ? 'Désactiver' : 'Activer'}
+                    aria-label={m.active ? t('Désactiver') : t('Activer')}
                     onClick={() => void toggle(m)}
                     className={cn('relative h-6 w-11 shrink-0 rounded-full transition', m.active ? 'bg-brand' : 'bg-slate-300')}
                   >
-                    <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', m.active ? 'left-[22px]' : 'left-0.5')} />
+                    <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', m.active ? 'start-[22px]' : 'start-0.5')} />
                   </button>
 
                   <div className="min-w-0 flex-1">
@@ -286,20 +290,20 @@ export function TickerPage() {
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <StateBadge m={m} now={now} />
                       <span className="uppercase">{m.language}</span>
-                      {!m.targetAll && <span>· {m.zoneIds.length} zone(s)</span>}
+                      {!m.targetAll && <span>· {t('{n} zone(s)', { n: m.zoneIds.length })}</span>}
                       {(m.startAt || m.endAt) && (
                         <span>
-                          {m.startAt ? `du ${fmt(m.startAt)} ` : ''}
-                          {m.endAt ? `jusqu’au ${fmt(m.endAt)}` : 'sans fin'}
+                          {m.startAt ? `${t('du {date}', { date: fmt(m.startAt) })} ` : ''}
+                          {m.endAt ? t('jusqu’au {date}', { date: fmt(m.endAt) }) : t('sans fin')}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <Button variant="ghost" className="px-2.5" title="Modifier" onClick={() => setEditingId(m.id)}>
+                  <Button variant="ghost" className="px-2.5" title={t('Modifier')} onClick={() => setEditingId(m.id)}>
                     <Pencil className="size-4" />
                   </Button>
-                  <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" title="Supprimer" onClick={() => remove(m)}>
+                  <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" title={t('Supprimer')} onClick={() => remove(m)}>
                     <Trash2 className="size-4" />
                   </Button>
                 </li>

@@ -3,7 +3,7 @@
  * serveur appliquent exactement les mêmes contrôles.
  */
 import { z } from 'zod';
-import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES, ROLES } from './constants';
 
 /** Texte facultatif : les chaînes vides deviennent null. */
 const optionalText = (max: number) =>
@@ -175,6 +175,8 @@ const screenFields = {
   name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
   location: optionalText(60),
   zoneId: optionalId,
+  /** Planning propre à l'écran ; null = celui de sa zone. */
+  sleepScheduleId: optionalId,
 };
 export const screenUpdateSchema = z.object(screenFields);
 export const pairScreenSchema = z.object({
@@ -191,6 +193,62 @@ export type PairScreenInput = z.input<typeof pairScreenSchema>;
 export const zoneSchema = z.object({
   name: z.string().trim().min(1, 'Nom obligatoire').max(40, '40 caractères maximum'),
   description: optionalText(120),
+  sleepScheduleId: optionalId,
+});
+
+// ---------------------------------------------------------------------
+// Mise en veille planifiée
+// ---------------------------------------------------------------------
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure invalide (HH:MM)');
+export const sleepRuleSchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  onTime: hhmm,
+  offTime: hhmm,
+});
+export const sleepScheduleSchema = z.object({
+  name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
+  rules: z.array(sleepRuleSchema).min(1, 'Ajoutez au moins une plage d’allumage').max(50),
+});
+export type SleepScheduleInput = z.input<typeof sleepScheduleSchema>;
+
+// ---------------------------------------------------------------------
+// Utilisateurs et mots de passe
+// ---------------------------------------------------------------------
+export const PASSWORD_MIN_LENGTH = 10;
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH, `${PASSWORD_MIN_LENGTH} caractères minimum`)
+  .max(200)
+  .regex(/\p{L}/u, 'Au moins une lettre')
+  .regex(/\d/, 'Au moins un chiffre');
+
+const userFields = {
+  name: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
+  role: z.enum(ROLES),
+};
+export const userCreateSchema = z.object({
+  ...userFields,
+  email: z.string().trim().toLowerCase().email('Adresse e-mail invalide'),
+  password: passwordSchema,
+});
+export const userUpdateSchema = z.object({
+  ...userFields,
+  active: z.boolean(),
+  /** Nouveau mot de passe (facultatif : vide = inchangé). */
+  password: z.union([z.literal(''), passwordSchema]).nullish().transform((v) => v || null),
+});
+export const passwordChangeSchema = z.object({
+  current: z.string().min(1, 'Mot de passe actuel obligatoire'),
+  next: passwordSchema,
+});
+
+// ---------------------------------------------------------------------
+// Compteur "jours sans accident"
+// ---------------------------------------------------------------------
+export const safetySchema = z.object({
+  lastAccidentAt: isoDate,
+  recordDays: z.number().int().min(0, 'Nombre positif').max(100_000),
+  visible: z.boolean(),
 });
 
 export const alertSchema = z.object({

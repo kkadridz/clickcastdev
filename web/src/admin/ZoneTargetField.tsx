@@ -3,6 +3,7 @@
  */
 import { MonitorSmartphone } from 'lucide-react';
 import { cn } from '../slides/parts';
+import { useT } from './i18n';
 import { useZones } from './realtime';
 
 export function ZoneTargetField({
@@ -17,6 +18,7 @@ export function ZoneTargetField({
   error?: string;
 }) {
   const { zones } = useZones();
+  const { t } = useT();
   const toggle = (id: string) =>
     onChange({ targetAll: false, zoneIds: zoneIds.includes(id) ? zoneIds.filter((z) => z !== id) : [...zoneIds, id] });
 
@@ -34,17 +36,17 @@ export function ZoneTargetField({
 
   return (
     <fieldset>
-      <legend className="mb-1 block text-sm font-medium text-slate-700">Écrans de diffusion</legend>
+      <legend className="mb-1 block text-sm font-medium text-slate-700">{t('Écrans de diffusion')}</legend>
       <div className="flex flex-wrap gap-2">
-        {option(true, 'Tous les écrans')}
-        {option(false, 'Certaines zones seulement')}
+        {option(true, t('Tous les écrans'))}
+        {option(false, t('Certaines zones seulement'))}
       </div>
       {!targetAll && (
         <div className="mt-3 flex flex-wrap gap-2">
           {zones === null ? (
-            <span className="text-sm text-slate-500">Chargement des zones…</span>
+            <span className="text-sm text-slate-500">{t('Chargement des zones…')}</span>
           ) : zones.length === 0 ? (
-            <span className="text-sm text-slate-500">Aucune zone : créez-en dans « Écrans et zones ».</span>
+            <span className="text-sm text-slate-500">{t('Aucune zone : créez-en dans « Écrans et zones ».')}</span>
           ) : (
             zones.map((z) => (
               <label
@@ -64,7 +66,7 @@ export function ZoneTargetField({
           )}
         </div>
       )}
-      {error && <p className="mt-1 text-xs font-medium text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-xs font-medium text-red-600">{t(error)}</p>}
     </fieldset>
   );
 }

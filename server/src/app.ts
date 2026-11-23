@@ -10,6 +10,10 @@ import type { HealthResponse } from '@baladna/shared';
 import { config } from './config';
 import { prisma } from './db';
 import { alertsRouter } from './modules/alerts/routes';
+import { auditRouter } from './modules/audit/routes';
+import { safetyRouter } from './modules/safety/routes';
+import { schedulesRouter } from './modules/schedules/routes';
+import { usersRouter } from './modules/users/routes';
 import { authRouter } from './modules/auth/routes';
 import { screensRouter, zonesRouter } from './modules/screens/routes';
 import { contentsRouter } from './modules/contents/routes';
@@ -66,6 +70,10 @@ export function createApp() {
   api.use('/screens', screensRouter);
   api.use('/zones', zonesRouter);
   api.use('/alerts', alertsRouter);
+  api.use('/users', usersRouter);
+  api.use('/audit', auditRouter);
+  api.use('/safety', safetyRouter);
+  api.use('/schedules', schedulesRouter);
 
   // Toute autre route /api inconnue → 404 en JSON.
   api.use((_req, res) => {
