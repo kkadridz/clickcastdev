@@ -1,0 +1,100 @@
+/**
+ * Lecteur d'affichage : assemble l'en-tête, la rotation, le bandeau et l'alerte.
+ *
+ * Trois situations :
+ *  - écran non appairé  → affichage du code d'appairage ;
+ *  - écran appairé      → affichage du contenu de sa zone (temps réel, hors ligne) ;
+ *  - aperçu back-office → /player/?preview=all ou ?preview=<zone>[&pending=1]
+ *    (contenu d'une zone, avec la session RH, sans appairage).
+ *
+ * Paramètre de test : /player/?type=EVENT (ou VIDEO) n'affiche que ce type.
+ */
+import { useMemo } from 'react';
+import { Eye } from 'lucide-react';
+import { ANNOUNCEMENT_TYPES, type AnnouncementType } from '@baladna/shared';
+import { AlertOverlay } from '../slides/AlertOverlay';
+import { Header, HEADER_HEIGHT } from './Header';
+import { IdleScreen } from './IdleScreen';
+import { PairingScreen } from './PairingScreen';
+import { Rotation } from './Rotation';
+import { useScreenSession } from './session';
+import { Stage, STAGE_HEIGHT } from './Stage';
+import { Ticker, TICKER_HEIGHT } from './Ticker';
+import { isActive, useNow } from './useNow';
+import { usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
+
+const params = new URLSearchParams(window.location.search);
+const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | null;
+const onlyType =
+  typeFilter && (typeFilter === 'VIDEO' || ANNOUNCEMENT_TYPES.includes(typeFilter)) ? typeFilter : null;
+const preview = params.get('preview');
+const previewQuery = preview ? new URLSearchParams({ zone: preview, pending: params.get('pending') ?? '0' }).toString() : null;
+
+export function PlayerApp() {
+  return previewQuery ? <Display source={{ kind: 'preview', query: previewQuery }} preview /> : <PairedPlayer />;
+}
+
+/** Écran réel : appairage puis affichage. */
+function PairedPlayer() {
+  const { token, session, refresh, reset } = useScreenSession();
+  usePairingSocket(token, session.state === 'pairing', refresh);
+
+  const source = useMemo<SnapshotSource | null>(
+    () => (token && session.state === 'active' ? { kind: 'screen', token, onUnauthorized: reset, onScreenUpdated: refresh } : null),
+    [token, session.state, reset, refresh],
+  );
+
+  if (session.state === 'pairing') {
+    return (
+      <Stage>
+        <PairingScreen code={session.code} expiresAt={session.expiresAt} />
+      </Stage>
+    );
+  }
+  if (!source) {
+    return (
+      <Stage>
+        <IdleScreen />
+      </Stage>
+    );
+  }
+  return <Display source={source} />;
+}
+
+/** Affichage du contenu (écran appairé ou aperçu). */
+function Display({ source, preview = false }: { source: SnapshotSource; preview?: boolean }) {
+  const { snapshot, online } = useSnapshot(source);
+  // Recalcul chaque minute de ce qui doit être affiché (dates de début/fin).
+  const now = useNow(60_000);
+
+  const items = useMemo(
+    () =>
+      (snapshot?.contents ?? [])
+        .filter((c) => !onlyType || (onlyType === 'VIDEO' ? c.kind === 'VIDEO' : c.type === onlyType))
+        .filter((c) => isActive(now, c.startAt, c.endAt)),
+    [snapshot, now],
+  );
+  const ticker = useMemo(
+    () => (snapshot?.ticker ?? []).filter((m) => isActive(now, m.startAt, m.endAt)),
+    [snapshot, now],
+  );
+
+  return (
+    <Stage>
+      <div className="flex h-full flex-col">
+        <Header online={online} />
+        <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - TICKER_HEIGHT }}>
+          <Rotation items={items} now={now} />
+        </main>
+        <Ticker messages={ticker} />
+      </div>
+      {/* L'alerte urgente recouvre tout l'écran. */}
+      {snapshot?.alert && <AlertOverlay alert={snapshot.alert} />}
+      {preview && (
+        <div className="absolute top-40 right-8 z-40 flex items-center gap-3 rounded-full bg-black/70 px-6 py-3 text-2xl font-bold text-white">
+          <Eye className="size-7" /> APERÇU
+        </div>
+      )}
+    </Stage>
+  );
+}

@@ -29,11 +29,79 @@ Pour arrêter : `Ctrl + C` dans le terminal.
 Au premier `npm run dev`, le fichier `.env` est créé automatiquement à partir de
 `.env.example`, et la base SQLite (`server/prisma/dev.db`) est mise à jour.
 
+## Données de démonstration
+
+Au premier lancement, la base est remplie avec des exemples : des annonces des 6 types
+(en français, arabe et anglais), des messages pour le bandeau, des zones et 3 comptes :
+
+| Compte | Rôle | Mot de passe |
+|---|---|---|
+| admin@demo.local | Administrateur | `Baladna@2026` |
+| rh@demo.local | Éditeur RH | `Baladna@2026` |
+| validateur@demo.local | Validateur | `Baladna@2026` |
+
+Pour tout effacer et recréer la démo : `npm run db:reset` (⚠️ supprime toutes les données).
+
+## Back-office RH
+
+Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
+
+- **Annonces** : création, modification, suppression ; dates de début/fin, durée à l'écran,
+  priorité, langue, image et photos des personnes (compressées automatiquement).
+- **Aperçu en direct** de la diapositive pendant la saisie.
+- **Validation** : un Éditeur RH soumet ses annonces ; un Validateur ou un Administrateur
+  les valide (ou les refuse avec un motif). Seules les annonces validées sont diffusées.
+- **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
+  dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
+- **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
+  compression automatique en arrière-plan (H.264, 1080p max), lecture sans son par défaut,
+  dates de validité, même circuit de validation que les annonces.
+  Les fichiers envoyés mais jamais utilisés sont supprimés automatiquement après 24 h.
+- **Temps réel** : dès qu'un contenu diffusé change, les écrans se mettent à jour
+  sans recharger la page.
+- **Écrans et zones** (Administrateur) : appairage par code, nom, emplacement, zone ;
+  supervision en direct (en ligne / hors ligne, dernier signal, résolution, adresse IP) ;
+  retrait d'un écran ; création / renommage / suppression des zones ; prévisualisation.
+- **Ciblage** : chaque annonce, vidéo ou message du bandeau va sur « Tous les écrans »
+  ou sur les zones choisies.
+- **Alerte urgente** (tous les rôles) : remplace immédiatement l'affichage de **tous** les
+  écrans jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
+  rouge le rappelle sur toutes les pages du back-office tant qu'elle est active.
+- **Sécurité** : mots de passe chiffrés, compte bloqué 15 min après 5 échecs,
+  20 tentatives de connexion max par 15 min et par adresse IP, historique des actions.
+
+## Lecteur d'affichage (écrans)
+
+- **Appairage** : à la première ouverture de `/player/`, l'écran affiche un code de 6 caractères
+  (valable 15 min, renouvelé automatiquement). Saisissez-le dans *Écrans et zones → Associer un écran* :
+  l'écran démarre aussitôt. Sans appairage, aucun contenu n'est accessible (jeton d'écran).
+- Conçu pour du **1920x1080** ; s'adapte à toute taille d'écran en gardant les proportions.
+- **Hors ligne** (version compilée uniquement, voir ci-dessous) : l'application, les images et les
+  vidéos sont gardées sur le mini PC ; l'écran fonctionne même s'il redémarre sans réseau.
+- Plein écran sur un mini PC : touche **F11** (le mode kiosque sera décrit dans le guide de déploiement).
+- **Aperçu** depuis le back-office : `/player/?preview=all&pending=1` (ou `preview=<zone>`),
+  contenus en attente de validation compris, sans appairage.
+- Pour tester un seul type d'annonce : `/player/?type=EVENT`
+  (types : `NEW_JOINER`, `DAY_OFF`, `PROMOTION`, `IMPORTANT`, `CONGRATS`, `EVENT`, ou `VIDEO`).
+- Logo : remplacez le fichier provisoire `web/public/logo-baladna.svg` par le vrai logo.
+
+## Tester avec de vrais écrans (version compilée)
+
+```bash
+npm run build   # compile l'interface (dossier web/dist)
+npm start       # lance le serveur seul, qui sert aussi l'interface compilée
+```
+
+Ouvrez ensuite **http://localhost:3000** (ou `http://<adresse-IP-du-PC>:3000/player/` depuis
+un mini PC du même réseau). C'est dans cette version que le fonctionnement hors ligne est actif.
+Après une modification du code, refaites `npm run build`.
+
 ## Commandes utiles
 
 | Commande | Rôle |
 |---|---|
 | `npm run dev` | Lance le serveur (port 3000) et l'interface (port 5173) |
+| `npm run build` puis `npm start` | Version compilée sur le port 3000 (hors ligne actif) |
 | `npm run typecheck` | Vérifie le code TypeScript |
 | `npm run db:migrate` | Après modification de `server/prisma/schema.prisma` : met à jour la base |
 | `npm run db:studio` | Ouvre un explorateur visuel de la base de données |

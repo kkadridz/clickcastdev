@@ -12,8 +12,11 @@
     "predev": "node scripts/ensure-env.mjs && npm run db:setup -w server",
     "dev": "concurrently -n serveur,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web",
+    "start": "node scripts/ensure-env.mjs && npm run db:setup -w server && npm run start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "db:migrate": "npm run db:migrate -w server",
+    "db:seed": "npm run db:seed -w server",
+    "db:reset": "npm run db:reset -w server",
     "db:studio": "npm run db:studio -w server"
   },
   "engines": {
@@ -26,6 +29,7 @@
     "better-sqlite3@12.11.1": true,
     "prisma@7.10.1": true,
     "@prisma/engines@7.10.1": true,
-    "esbuild@0.28.2": true
+    "esbuild@0.28.2": true,
+    "ffmpeg-static@5.3.0": true
   }
 }

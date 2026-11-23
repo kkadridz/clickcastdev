@@ -1,0 +1,215 @@
+/**
+ * Règles de validation (Zod) partagées : le formulaire du back-office et le
+ * serveur appliquent exactement les mêmes contrôles.
+ */
+import { z } from 'zod';
+import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+
+/** Texte facultatif : les chaînes vides deviennent null. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${max} caractères maximum`)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+const isoDate = z.iso.datetime({ message: 'Date invalide' });
+const optionalDate = isoDate.nullish().transform((v) => v ?? null);
+const optionalId = z.string().min(1).nullish().transform((v) => v ?? null);
+
+// ---------------------------------------------------------------------
+// Ciblage : tous les écrans, ou certaines zones seulement
+// ---------------------------------------------------------------------
+const targetingShape = {
+  targetAll: z.boolean().default(true),
+  zoneIds: z.array(z.string().min(1)).max(100).default([]),
+};
+function checkTargeting(v: { targetAll: boolean; zoneIds: string[] }, ctx: z.RefinementCtx) {
+  if (!v.targetAll && v.zoneIds.length === 0)
+    ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone (ou « Tous les écrans »)' });
+}
+
+// ---------------------------------------------------------------------
+// Connexion
+// ---------------------------------------------------------------------
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Adresse e-mail invalide'),
+  password: z.string().min(1, 'Mot de passe obligatoire').max(200),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+// ---------------------------------------------------------------------
+// Annonces
+// ---------------------------------------------------------------------
+export const MAX_PERSONS = 8;
+
+export const personInputSchema = z.object({
+  fullName: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
+  photoId: optionalId,
+  jobTitle: optionalText(80),
+  newJobTitle: optionalText(80),
+  department: optionalText(60),
+  arrivalDate: optionalDate,
+  message: optionalText(160),
+});
+export type PersonInput = z.input<typeof personInputSchema>;
+
+/**
+ * Action demandée à l'enregistrement :
+ *  - DRAFT   : brouillon (non diffusé)
+ *  - SUBMIT  : soumis à validation
+ *  - PUBLISH : publié directement (Administrateur / Validateur uniquement)
+ */
+export const SAVE_ACTIONS = ['DRAFT', 'SUBMIT', 'PUBLISH'] as const;
+export type SaveAction = (typeof SAVE_ACTIONS)[number];
+
+export const announcementInputSchema = z
+  .object({
+    type: z.enum(ANNOUNCEMENT_TYPES, { message: 'Type d’annonce invalide' }),
+    language: z.enum(LANGUAGES),
+    title: z.string().trim().min(1, 'Titre obligatoire').max(120, '120 caractères maximum'),
+    body: z.string().trim().max(600, '600 caractères maximum').default(''),
+    imageId: optionalId,
+    startAt: isoDate,
+    endAt: optionalDate,
+    durationSec: z.number().int().min(5, '5 secondes minimum').max(120, '120 secondes maximum'),
+    priority: z.number().int().min(0).max(10, 'Priorité entre 0 et 10'),
+    eventAt: optionalDate,
+    eventLocation: optionalText(120),
+    offFrom: optionalDate,
+    offTo: optionalDate,
+    congratsCategory: z.enum(CONGRATS_CATEGORIES).nullish().transform((v) => v ?? null),
+    persons: z.array(personInputSchema).max(MAX_PERSONS, `${MAX_PERSONS} personnes maximum`).default([]),
+    ...targetingShape,
+    action: z.enum(SAVE_ACTIONS),
+  })
+  .superRefine((v, ctx) => {
+    const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    checkTargeting(v, ctx);
+
+    if (v.endAt && v.endAt <= v.startAt) issue('endAt', 'La fin doit être après le début');
+
+    switch (v.type) {
+      case 'NEW_JOINER':
+        if (v.persons.length === 0) issue('persons', 'Ajoutez au moins une personne');
+        break;
+      case 'PROMOTION':
+        if (v.persons.length !== 1) issue('persons', 'Indiquez la personne promue');
+        else if (!v.persons[0]!.newJobTitle) issue('persons.0.newJobTitle', 'Nouveau poste obligatoire');
+        break;
+      case 'CONGRATS':
+        if (!v.congratsCategory) issue('congratsCategory', 'Choisissez une catégorie');
+        if (v.persons.length > 1) issue('persons', 'Une seule personne pour des félicitations');
+        break;
+      case 'DAY_OFF':
+        if (!v.offFrom) issue('offFrom', 'Date de début du congé obligatoire');
+        if (v.offFrom && v.offTo && v.offTo < v.offFrom) issue('offTo', 'La fin doit être après le début');
+        break;
+      case 'EVENT':
+        if (!v.eventAt) issue('eventAt', 'Date et heure de l’événement obligatoires');
+        break;
+    }
+  });
+export type AnnouncementInput = z.input<typeof announcementInputSchema>;
+export type AnnouncementData = z.output<typeof announcementInputSchema>;
+
+// ---------------------------------------------------------------------
+// Vidéos (élément de la rotation, même circuit de validation que les annonces)
+// ---------------------------------------------------------------------
+export const videoInputSchema = z
+  .object({
+    kind: z.literal('VIDEO'),
+    title: z.string().trim().min(1, 'Titre obligatoire').max(120, '120 caractères maximum'),
+    language: z.enum(LANGUAGES).default('fr'),
+    videoId: z.string().min(1, 'Envoyez une vidéo'),
+    startAt: isoDate,
+    endAt: optionalDate,
+    priority: z.number().int().min(0).max(10, 'Priorité entre 0 et 10'),
+    muted: z.boolean().default(true),
+    ...targetingShape,
+    action: z.enum(SAVE_ACTIONS),
+  })
+  .superRefine((v, ctx) => {
+    checkTargeting(v, ctx);
+    if (v.endAt && v.endAt <= v.startAt)
+      ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'La fin doit être après le début' });
+  });
+export type VideoInput = z.input<typeof videoInputSchema>;
+export type VideoData = z.output<typeof videoInputSchema>;
+
+// ---------------------------------------------------------------------
+// Bandeau défilant
+// ---------------------------------------------------------------------
+export const TICKER_MAX_LENGTH = 200;
+
+export const tickerInputSchema = z
+  .object({
+    text: z.string().trim().min(1, 'Message obligatoire').max(TICKER_MAX_LENGTH, `${TICKER_MAX_LENGTH} caractères maximum`),
+    language: z.enum(LANGUAGES).default('fr'),
+    active: z.boolean().default(true),
+    startAt: optionalDate,
+    endAt: optionalDate,
+    ...targetingShape,
+  })
+  .superRefine((v, ctx) => {
+    checkTargeting(v, ctx);
+    if (v.startAt && v.endAt && v.endAt <= v.startAt)
+      ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'La fin doit être après le début' });
+  });
+export type TickerInput = z.input<typeof tickerInputSchema>;
+
+export const tickerOrderSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(500),
+});
+
+// ---------------------------------------------------------------------
+// Écrans, zones, alerte urgente
+// ---------------------------------------------------------------------
+
+/** Alphabet des codes d'appairage : sans 0/O, 1/I/L pour éviter les confusions. */
+export const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const PAIRING_CODE_LENGTH = 6;
+
+const screenFields = {
+  name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
+  location: optionalText(60),
+  zoneId: optionalId,
+};
+export const screenUpdateSchema = z.object(screenFields);
+export const pairScreenSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .pipe(z.string().length(PAIRING_CODE_LENGTH, `Le code contient ${PAIRING_CODE_LENGTH} caractères`)),
+  ...screenFields,
+});
+export type PairScreenInput = z.input<typeof pairScreenSchema>;
+
+export const zoneSchema = z.object({
+  name: z.string().trim().min(1, 'Nom obligatoire').max(40, '40 caractères maximum'),
+  description: optionalText(120),
+});
+
+export const alertSchema = z.object({
+  level: z.enum(ALERT_LEVELS),
+  title: z.string().trim().min(1, 'Titre obligatoire').max(80, '80 caractères maximum'),
+  message: z.string().trim().max(300, '300 caractères maximum').default(''),
+});
+export type AlertInput = z.input<typeof alertSchema>;
+
+export const rejectSchema = z.object({
+  reason: z.string().trim().min(1, 'Indiquez le motif du refus').max(300),
+});
+
+/** Transforme les erreurs Zod en { "champ": "message" } (premier message par champ). */
+export function fieldErrors(error: z.ZodError): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.join('.') || '_';
+    out[key] ??= issue.message;
+  }
+  return out;
+}

@@ -3,11 +3,19 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
 import type { HealthResponse } from '@baladna/shared';
 import { config } from './config';
 import { prisma } from './db';
+import { alertsRouter } from './modules/alerts/routes';
+import { authRouter } from './modules/auth/routes';
+import { screensRouter, zonesRouter } from './modules/screens/routes';
+import { contentsRouter } from './modules/contents/routes';
+import { mediaRouter } from './modules/media/routes';
+import { playerRouter } from './modules/player/routes';
+import { tickerRouter } from './modules/ticker/routes';
 
 const APP_VERSION = process.env.npm_package_version ?? '0.1.0';
 
@@ -18,9 +26,16 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  // En-têtes de sécurité HTTP.
-  app.use(helmet());
+  // En-têtes de sécurité HTTP. "upgrade-insecure-requests" (forcer le HTTPS) seulement
+  // en production : en local ou sur le réseau de l'usine en HTTP, il empêcherait
+  // les écrans de charger l'application.
+  app.use(
+    helmet({
+      contentSecurityPolicy: { directives: { upgradeInsecureRequests: config.isProduction ? [] : null } },
+    }),
+  );
   app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
 
   // --- API ---------------------------------------------------------------
   const api = express.Router();
@@ -42,6 +57,15 @@ export function createApp() {
     };
     res.status(database === 'ok' ? 200 : 503).json(body);
   });
+
+  api.use('/auth', authRouter);
+  api.use('/contents', contentsRouter);
+  api.use('/ticker', tickerRouter);
+  api.use('/player', playerRouter);
+  api.use('/media', mediaRouter);
+  api.use('/screens', screensRouter);
+  api.use('/zones', zonesRouter);
+  api.use('/alerts', alertsRouter);
 
   // Toute autre route /api inconnue → 404 en JSON.
   api.use((_req, res) => {

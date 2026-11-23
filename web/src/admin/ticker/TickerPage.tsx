@@ -1,0 +1,313 @@
+/**
+ * Gestion du bandeau défilant : ajout, modification, ordre, activation,
+ * dates de validité, avec un aperçu du bandeau tel qu'il défile à l'écran.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  fieldErrors,
+  LANGUAGE_LABELS,
+  LANGUAGES,
+  TICKER_MAX_LENGTH,
+  tickerInputSchema,
+  type Language,
+  type TickerInput,
+  type TickerMessageDto,
+} from '@baladna/shared';
+import { api, ApiError } from '../../lib/api';
+import { Ticker, TICKER_HEIGHT } from '../../player/Ticker';
+import { isActive } from '../../player/useNow';
+import { cn } from '../../slides/parts';
+import { toDateTimeInput } from '../announcements/formState';
+import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
+import { ZoneTargetField } from '../ZoneTargetField';
+
+// --- Formulaire d'un message ---------------------------------------------------
+interface Draft {
+  text: string;
+  language: Language;
+  active: boolean;
+  startAt: string;
+  endAt: string;
+  targetAll: boolean;
+  zoneIds: string[];
+}
+const emptyDraft = (): Draft => ({ text: '', language: 'fr', active: true, startAt: '', endAt: '', targetAll: true, zoneIds: [] });
+const fromDto = (m: TickerMessageDto): Draft => ({
+  text: m.text,
+  language: m.language,
+  active: m.active,
+  startAt: toDateTimeInput(m.startAt),
+  endAt: toDateTimeInput(m.endAt),
+  targetAll: m.targetAll,
+  zoneIds: m.zoneIds,
+});
+const toIso = (v: string) => (v ? new Date(v).toISOString() : null);
+const toInput = (d: Draft): TickerInput => ({ ...d, startAt: toIso(d.startAt), endAt: toIso(d.endAt) });
+
+function MessageForm({
+  initial,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial: Draft;
+  submitLabel: string;
+  onSubmit: (input: TickerInput) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const input = toInput(draft);
+    const parsed = tickerInputSchema.safeParse(input);
+    if (!parsed.success) {
+      setErrors(fieldErrors(parsed.error));
+      return;
+    }
+    setErrors({});
+    setError(null);
+    setSaving(true);
+    try {
+      await onSubmit(input);
+      if (!onCancel) setDraft(emptyDraft()); // formulaire d'ajout : on le vide
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrors(err.fields);
+        setError(err.message);
+      } else setError('Enregistrement impossible');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4">
+      {error && <Alert kind="error">{error}</Alert>}
+      <div className="grid gap-4 md:grid-cols-[1fr_200px]">
+        <Field label="Message" required error={errors.text} hint={`${draft.text.length}/${TICKER_MAX_LENGTH} – une phrase courte se lit mieux`}>
+          <input dir="auto" value={draft.text} onChange={(e) => set({ text: e.target.value })} className={inputClass(!!errors.text)} placeholder="Ex. Rappel : le port des EPI est obligatoire." />
+        </Field>
+        <Field label="Langue">
+          <select value={draft.language} onChange={(e) => set({ language: e.target.value as Language })} className={inputClass()}>
+            {LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_LABELS[l]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+        <Field label="Afficher à partir du" error={errors.startAt} hint="Vide : tout de suite">
+          <input type="datetime-local" value={draft.startAt} onChange={(e) => set({ startAt: e.target.value })} className={inputClass(!!errors.startAt)} />
+        </Field>
+        <Field label="Jusqu’au" error={errors.endAt} hint="Vide : sans fin">
+          <input type="datetime-local" value={draft.endAt} onChange={(e) => set({ endAt: e.target.value })} className={inputClass(!!errors.endAt)} />
+        </Field>
+        <label className="flex items-center gap-2 pb-7 text-sm font-medium text-slate-700">
+          <input type="checkbox" checked={draft.active} onChange={(e) => set({ active: e.target.checked })} className="size-4 accent-brand" />
+          Activé
+        </label>
+      </div>
+      <ZoneTargetField targetAll={draft.targetAll} zoneIds={draft.zoneIds} onChange={set} error={errors.zoneIds} />
+      <div className="flex gap-2">
+        <Button type="submit" loading={saving}>
+          {onCancel ? null : <Plus className="size-4" />} {submitLabel}
+        </Button>
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel}>
+            Annuler
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+// --- Aperçu du bandeau (même composant que sur les écrans, réduit) ---------------
+function TickerPreview({ messages }: { messages: TickerMessageDto[] }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.5);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const observer = new ResizeObserver(() => setScale(box.clientWidth / 1920));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={boxRef} className="relative w-full overflow-hidden rounded-lg" style={{ height: TICKER_HEIGHT * scale }}>
+      <div className="absolute top-0 left-0 origin-top-left" style={{ width: 1920, transform: `scale(${scale})` }}>
+        <Ticker messages={messages} />
+      </div>
+    </div>
+  );
+}
+
+// --- État de diffusion d'un message -------------------------------------------
+function StateBadge({ m, now }: { m: TickerMessageDto; now: Date }) {
+  if (!m.active) return <Badge className="bg-slate-100 text-slate-500">Désactivé</Badge>;
+  if (m.startAt && new Date(m.startAt) > now) return <Badge className="bg-sky-100 text-sky-800">Programmé</Badge>;
+  if (m.endAt && new Date(m.endAt) < now) return <Badge className="bg-slate-100 text-slate-500">Expiré</Badge>;
+  return <Badge className="bg-emerald-600 text-white">À l’écran</Badge>;
+}
+
+const fmt = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+// --- Page ---------------------------------------------------------------------
+export function TickerPage() {
+  const [items, setItems] = useState<TickerMessageDto[] | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const now = new Date();
+
+  const load = useCallback(async () => {
+    try {
+      setItems(await api<TickerMessageDto[]>('/ticker'));
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Chargement impossible' });
+      setItems([]);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const live = useMemo(() => (items ?? []).filter((m) => m.active && isActive(new Date(), m.startAt, m.endAt)), [items]);
+
+  async function run(action: () => Promise<unknown>, success?: string) {
+    setMessage(null);
+    try {
+      await action();
+      if (success) setMessage({ kind: 'success', text: success });
+      await load();
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Action impossible' });
+    }
+  }
+
+  const toggle = (m: TickerMessageDto) =>
+    run(() => api(`/ticker/${m.id}`, { method: 'PUT', body: { ...toInput(fromDto(m)), active: !m.active } }));
+
+  const move = (index: number, delta: -1 | 1) => {
+    if (!items) return;
+    const ids = items.map((m) => m.id);
+    const [moved] = ids.splice(index, 1);
+    ids.splice(index + delta, 0, moved!);
+    // Affichage immédiat, puis enregistrement.
+    setItems(ids.map((id) => items.find((m) => m.id === id)!));
+    void run(() => api('/ticker/order', { method: 'PUT', body: { ids } }));
+  };
+
+  const remove = (m: TickerMessageDto) => {
+    if (!window.confirm(`Supprimer le message « ${m.text} » ?`)) return;
+    void run(() => api(`/ticker/${m.id}`, { method: 'DELETE' }), 'Message supprimé.');
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Bandeau défilant</h1>
+        <p className="text-sm text-slate-500">Messages courts qui défilent en boucle en bas des écrans. Les changements sont diffusés immédiatement.</p>
+      </div>
+
+      {message && (
+        <Alert kind={message.kind} onClose={() => setMessage(null)}>
+          {message.text}
+        </Alert>
+      )}
+
+      <Card title={`Aperçu – ${live.length} message(s) à l’écran maintenant`}>
+        <TickerPreview messages={live} />
+      </Card>
+
+      <Card title="Nouveau message">
+        <MessageForm
+          initial={emptyDraft()}
+          submitLabel="Ajouter au bandeau"
+          onSubmit={async (input) => {
+            // Une erreur ici remonte au formulaire (affichée sous les champs, saisie conservée).
+            await api('/ticker', { method: 'POST', body: input });
+            await run(async () => undefined, 'Message ajouté au bandeau.');
+          }}
+        />
+      </Card>
+
+      <Card title="Messages (dans l’ordre de défilement)">
+        {items === null ? (
+          <Spinner />
+        ) : items.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-500">Aucun message.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {items.map((m, i) =>
+              editingId === m.id ? (
+                <li key={m.id} className="py-4">
+                  <MessageForm
+                    initial={fromDto(m)}
+                    submitLabel="Enregistrer"
+                    onCancel={() => setEditingId(null)}
+                    onSubmit={async (input) => {
+                      await api(`/ticker/${m.id}`, { method: 'PUT', body: input });
+                      setEditingId(null);
+                      await run(async () => undefined, 'Message modifié.');
+                    }}
+                  />
+                </li>
+              ) : (
+                <li key={m.id} className={cn('flex items-center gap-3 py-3', !m.active && 'opacity-60')}>
+                  <div className="flex flex-col">
+                    <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label="Monter">
+                      <ArrowUp className="size-4" />
+                    </button>
+                    <button type="button" disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label="Descendre">
+                      <ArrowDown className="size-4" />
+                    </button>
+                  </div>
+
+                  {/* Interrupteur d'activation */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={m.active}
+                    aria-label={m.active ? 'Désactiver' : 'Activer'}
+                    onClick={() => void toggle(m)}
+                    className={cn('relative h-6 w-11 shrink-0 rounded-full transition', m.active ? 'bg-brand' : 'bg-slate-300')}
+                  >
+                    <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', m.active ? 'left-[22px]' : 'left-0.5')} />
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div dir="auto" className="truncate font-medium text-slate-800">{m.text}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <StateBadge m={m} now={now} />
+                      <span className="uppercase">{m.language}</span>
+                      {!m.targetAll && <span>· {m.zoneIds.length} zone(s)</span>}
+                      {(m.startAt || m.endAt) && (
+                        <span>
+                          {m.startAt ? `du ${fmt(m.startAt)} ` : ''}
+                          {m.endAt ? `jusqu’au ${fmt(m.endAt)}` : 'sans fin'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <Button variant="ghost" className="px-2.5" title="Modifier" onClick={() => setEditingId(m.id)}>
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button variant="ghost" className="px-2.5 text-red-600 hover:bg-red-50" title="Supprimer" onClick={() => remove(m)}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

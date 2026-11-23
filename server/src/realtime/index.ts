@@ -1,29 +1,103 @@
 /**
  * Temps réel (Socket.IO).
  *
- * Deux espaces séparés :
- *  - /player : les écrans (authentifiés plus tard par leur jeton d'écran)
- *  - /admin  : le back-office (authentifié plus tard par la session RH)
- * Pour l'instant, on journalise simplement les connexions.
+ * Deux espaces séparés, chacun protégé :
+ *  - /player : les écrans, authentifiés par leur jeton d'écran. Chaque écran
+ *    rejoint une "salle" à son nom (screen:<id>) pour recevoir les messages
+ *    qui le concernent (appairage, retrait…). Il envoie un signal de vie
+ *    toutes les 30 s (supervision en ligne / hors ligne).
+ *  - /admin  : le back-office, authentifié par le cookie de session.
  */
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
+import { ADMIN_EVENTS, PLAYER_EVENTS, type AlertDto, type HeartbeatPayload, type PlayerAlert } from '@baladna/shared';
+import { prisma } from '../db';
+import { cleanIp } from '../lib/ip';
+import { sessionFromCookieHeader, verifySessionToken } from '../modules/auth/session';
+import { findScreenByToken } from '../modules/screens/tokens';
 
-export let io: Server;
+let io: Server | null = null;
+
+/** Nombre de connexions ouvertes par écran (un écran connecté est "en ligne"). */
+const connectedScreens = new Map<string, number>();
+export const isScreenConnected = (screenId: string) => (connectedScreens.get(screenId) ?? 0) > 0;
+
+const clip = (v: unknown, max = 40) => (typeof v === 'string' ? v.slice(0, max) : null);
 
 export function setupRealtime(httpServer: HttpServer): Server {
-  // Même origine que l'interface web (servie par Express ou via le proxy Vite) :
-  // aucune configuration CORS n'est nécessaire.
+  // Même origine que l'interface web : aucune configuration CORS nécessaire.
   io = new Server(httpServer);
 
-  for (const name of ['/player', '/admin'] as const) {
-    io.of(name).on('connection', (socket) => {
-      console.log(`[temps réel] connexion ${name} (${socket.id})`);
-      socket.on('disconnect', () => {
-        console.log(`[temps réel] déconnexion ${name} (${socket.id})`);
+  // --- Écrans -----------------------------------------------------------------
+  const players = io.of('/player');
+  players.use(async (socket, next) => {
+    const screen = await findScreenByToken(socket.handshake.auth?.token as string | undefined);
+    if (!screen) return next(new Error('unauthorized'));
+    socket.data.screenId = screen.id;
+    next();
+  });
+
+  players.on('connection', async (socket) => {
+    const screenId = socket.data.screenId as string;
+    void socket.join(`screen:${screenId}`);
+    connectedScreens.set(screenId, (connectedScreens.get(screenId) ?? 0) + 1);
+    const ip = cleanIp((socket.handshake.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? socket.handshake.address);
+    await prisma.screen.updateMany({ where: { id: screenId }, data: { lastSeenAt: new Date(), ipAddress: ip } });
+    notifyAdmins();
+
+    socket.on(PLAYER_EVENTS.heartbeat, async (payload: Partial<HeartbeatPayload> | undefined) => {
+      await prisma.screen.updateMany({
+        where: { id: screenId },
+        data: { lastSeenAt: new Date(), appVersion: clip(payload?.appVersion), resolution: clip(payload?.resolution, 20) },
       });
+      notifyAdmins();
     });
-  }
+
+    socket.on('disconnect', () => {
+      const left = (connectedScreens.get(screenId) ?? 1) - 1;
+      if (left > 0) connectedScreens.set(screenId, left);
+      else connectedScreens.delete(screenId);
+      notifyAdmins();
+    });
+  });
+
+  // --- Back-office ------------------------------------------------------------
+  io.of('/admin').use((socket, next) => {
+    const token = sessionFromCookieHeader(socket.handshake.headers.cookie);
+    if (!token || !verifySessionToken(token)) return next(new Error('unauthorized'));
+    next();
+  });
 
   return io;
+}
+
+/** Signale à tous les écrans que le contenu a changé (chacun recharge son paquet). */
+export function notifyPlayers() {
+  io?.of('/player').emit(PLAYER_EVENTS.contentChanged);
+}
+
+/** Envoie immédiatement l'alerte urgente (ou son retrait : null) à tous les écrans et au back-office. */
+export function broadcastAlert(alert: PlayerAlert | null, adminAlert: AlertDto | null) {
+  io?.of('/player').emit(PLAYER_EVENTS.alert, alert);
+  io?.of('/admin').emit(ADMIN_EVENTS.alert, adminAlert);
+}
+
+/** Envoie un message à un écran précis. */
+export function notifyScreen(screenId: string, event: string) {
+  io?.of('/player').to(`screen:${screenId}`).emit(event);
+}
+
+/** Coupe les connexions d'un écran (après son retrait). */
+export function disconnectScreen(screenId: string) {
+  io?.of('/player').in(`screen:${screenId}`).disconnectSockets(true);
+}
+
+/** Prévient le back-office qu'un écran a changé d'état (regroupé : 1 envoi par seconde max). */
+let adminTimer: NodeJS.Timeout | null = null;
+export function notifyAdmins() {
+  if (adminTimer || !io) return;
+  adminTimer = setTimeout(() => {
+    adminTimer = null;
+    io?.of('/admin').emit(ADMIN_EVENTS.screensChanged);
+  }, 1000);
 }

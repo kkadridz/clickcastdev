@@ -1,0 +1,92 @@
+/**
+ * Sessions du back-office.
+ *
+ * Après connexion, le serveur dépose un cookie "httpOnly" contenant un jeton
+ * signé (JWT). Le navigateur le renvoie automatiquement, mais le code de la
+ * page ne peut pas le lire (protection contre le vol de session). En
+ * production, le cookie n'est envoyé qu'en HTTPS.
+ */
+import type { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import type { AuthUser, Role } from '@baladna/shared';
+import { config } from '../../config';
+import { prisma } from '../../db';
+
+export const SESSION_COOKIE = 'baladna_session';
+const SESSION_HOURS = 10;
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    /** Utilisateur connecté (rempli par requireAuth). */
+    user?: AuthUser;
+  }
+}
+
+export function openSession(res: Response, userId: string) {
+  const token = jwt.sign({ sub: userId }, config.JWT_SECRET, { expiresIn: `${SESSION_HOURS}h` });
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: config.isProduction,
+    maxAge: SESSION_HOURS * 3600 * 1000,
+    path: '/',
+  });
+}
+
+export function closeSession(res: Response) {
+  res.clearCookie(SESSION_COOKIE, { path: '/' });
+}
+
+/** Vérifie un jeton de session ; renvoie l'identifiant de l'utilisateur ou null. */
+export function verifySessionToken(token: string): string | null {
+  try {
+    const payload = jwt.verify(token, config.JWT_SECRET) as jwt.JwtPayload;
+    return payload.sub ? String(payload.sub) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extrait le cookie de session d'un en-tête "Cookie" brut (connexions temps réel). */
+export function sessionFromCookieHeader(header: string | undefined): string | null {
+  const match = header?.split(/;\s*/).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
+  return match ? decodeURIComponent(match.slice(SESSION_COOKIE.length + 1)) : null;
+}
+
+/** Exige un utilisateur connecté et actif ; sinon répond 401. */
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const token: unknown = req.cookies?.[SESSION_COOKIE];
+  if (typeof token !== 'string') {
+    res.status(401).json({ error: 'Veuillez vous connecter' });
+    return;
+  }
+  let userId: string;
+  try {
+    const payload = jwt.verify(token, config.JWT_SECRET) as jwt.JwtPayload;
+    userId = String(payload.sub);
+  } catch {
+    closeSession(res);
+    res.status(401).json({ error: 'Session expirée, veuillez vous reconnecter' });
+    return;
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.active) {
+    closeSession(res);
+    res.status(401).json({ error: 'Compte désactivé' });
+    return;
+  }
+  req.user = { id: user.id, email: user.email, name: user.name, role: user.role as Role };
+  next();
+}
+
+/** Exige l'un des rôles indiqués (à placer après requireAuth). */
+export function requireRole(...roles: Role[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      res.status(403).json({ error: 'Action non autorisée pour votre rôle' });
+      return;
+    }
+    next();
+  };
+}

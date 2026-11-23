@@ -21,7 +21,7 @@ function Line({ label, state, detail }: { label: string; state: State; detail?: 
   );
 }
 
-export function SystemStatus({ namespace }: { namespace: '/admin' | '/player' }) {
+export function SystemStatus() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [apiState, setApiState] = useState<State>('loading');
   const [socketState, setSocketState] = useState<State>('loading');
@@ -34,14 +34,16 @@ export function SystemStatus({ namespace }: { namespace: '/admin' | '/player' })
       })
       .catch(() => setApiState('error'));
 
-    const socket = io(namespace);
+    // Espace par défaut ("/") : public, sert uniquement à vérifier que le temps réel répond.
+    // (/admin et /player exigent une session ou un jeton d'écran.)
+    const socket = io('/');
     socket.on('connect', () => setSocketState('ok'));
     socket.on('connect_error', () => setSocketState('error'));
     socket.on('disconnect', () => setSocketState('error'));
     return () => {
       socket.disconnect();
     };
-  }, [namespace]);
+  }, []);
 
   return (
     <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white px-4 text-slate-800">

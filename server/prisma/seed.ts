@@ -1,0 +1,303 @@
+/**
+ * Données de démonstration.
+ *
+ * Lancé automatiquement par "npm run dev" : ne fait rien si la base
+ * contient déjà des utilisateurs (vos données ne sont jamais écrasées).
+ * Pour repartir de zéro : "npm run db:reset" (efface TOUT puis recrée la démo).
+ *
+ * Les dates sont calculées par rapport au jour du lancement, pour que les
+ * annonces de démonstration soient toujours visibles.
+ */
+import bcrypt from 'bcryptjs';
+import { prisma } from '../src/db';
+
+const DAY = 24 * 3600 * 1000;
+
+/** Date relative à aujourd'hui, à une heure donnée (heure de l'usine). */
+function day(offsetDays: number, hour = 0, minute = 0): Date {
+  const d = new Date(Date.now() + offsetDays * DAY);
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
+async function main() {
+  if ((await prisma.user.count()) > 0) {
+    console.log('[démo] La base contient déjà des données : rien à faire.');
+    return;
+  }
+  console.log('[démo] Création des données de démonstration…');
+
+  // --- Comptes ---------------------------------------------------------
+  const password = process.env.SEED_PASSWORD || 'Baladna@2026';
+  const passwordHash = await bcrypt.hash(password, 12);
+  const admin = await prisma.user.create({
+    data: { email: 'admin@demo.local', name: 'Administrateur', role: 'ADMIN', passwordHash },
+  });
+  await prisma.user.create({
+    data: { email: 'rh@demo.local', name: 'Éditeur RH', role: 'EDITOR', passwordHash },
+  });
+  const validator = await prisma.user.create({
+    data: { email: 'validateur@demo.local', name: 'Validateur', role: 'VALIDATOR', passwordHash },
+  });
+
+  // --- Zones -----------------------------------------------------------
+  for (const [name, description] of [
+    ['Production', 'Ateliers et lignes de production'],
+    ['Cantine', 'Réfectoire'],
+    ['Entrée', 'Hall d’accueil et pointeuse'],
+    ['Bureaux', 'Bâtiment administratif'],
+  ]) {
+    await prisma.zone.create({ data: { name, description } });
+  }
+
+  // --- Annonces ----------------------------------------------------------
+  // Champs communs : validées, visibles depuis hier, sans date de fin.
+  const base = {
+    kind: 'ANNOUNCEMENT',
+    status: 'APPROVED',
+    startAt: day(-1),
+    createdById: admin.id,
+    validatedById: validator.id,
+    validatedAt: day(-1),
+  };
+
+  // 1. Bienvenue – plusieurs nouveaux arrivants regroupés
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'NEW_JOINER',
+      title: 'Bienvenue à nos nouveaux collaborateurs !',
+      body: 'Toute l’équipe Baladna est heureuse de vous accueillir.',
+      durationSec: 14,
+      persons: {
+        create: [
+          {
+            fullName: 'Amina Benali',
+            jobTitle: 'Technicienne qualité',
+            department: 'Qualité',
+            arrivalDate: day(-3),
+            message: 'Ravie de rejoindre l’équipe qualité !',
+            sortOrder: 0,
+          },
+          {
+            fullName: 'Yacine Merabet',
+            jobTitle: 'Opérateur de production',
+            department: 'Production',
+            arrivalDate: day(-2),
+            message: 'Content d’être parmi vous.',
+            sortOrder: 1,
+          },
+          {
+            fullName: 'Sarah Haddad',
+            jobTitle: 'Chargée RH',
+            department: 'Ressources humaines',
+            arrivalDate: day(-1),
+            message: 'Ma porte est toujours ouverte !',
+            sortOrder: 2,
+          },
+        ],
+      },
+    },
+  });
+
+  // 2. Bienvenue – une personne, en anglais
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'NEW_JOINER',
+      language: 'en',
+      title: 'Welcome to the team!',
+      body: 'Please give a warm welcome to our new maintenance engineer.',
+      durationSec: 10,
+      persons: {
+        create: [
+          {
+            fullName: 'Karim Belkacem',
+            jobTitle: 'Maintenance Engineer',
+            department: 'Maintenance',
+            arrivalDate: day(-4),
+            message: 'Happy to help keep our lines running!',
+          },
+        ],
+      },
+    },
+  });
+
+  // 3. Journée off (français)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'DAY_OFF',
+      title: 'Journée off',
+      body: 'L’usine et les bureaux seront fermés. Les équipes de permanence recevront leur planning par leur responsable.',
+      offFrom: day(9),
+      offTo: day(9),
+      durationSec: 10,
+    },
+  });
+
+  // 4. Journée off (arabe – affichage de droite à gauche)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'DAY_OFF',
+      language: 'ar',
+      title: 'يوم عطلة مدفوع الأجر',
+      body: 'نُعلم جميع العمال أن هذه الأيام ستكون أيام عطلة مدفوعة الأجر. نتمنى لكم راحة طيبة!',
+      offFrom: day(20),
+      offTo: day(21),
+      durationSec: 10,
+    },
+  });
+
+  // 5. Promotion
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'PROMOTION',
+      title: 'Félicitations pour cette promotion !',
+      body: 'Merci Mourad pour ton engagement et ton exemplarité. Bonne réussite dans tes nouvelles fonctions !',
+      durationSec: 10,
+      persons: {
+        create: [
+          {
+            fullName: 'Mourad Saidi',
+            jobTitle: 'Chef d’équipe production',
+            newJobTitle: 'Responsable de production',
+            department: 'Production',
+          },
+        ],
+      },
+    },
+  });
+
+  // 6. Annonce importante (haute priorité)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'IMPORTANT',
+      title: 'Port des EPI obligatoire',
+      body: 'Casque, chaussures de sécurité, gants et charlotte sont obligatoires dans toutes les zones de production. Merci de respecter les consignes.',
+      priority: 10,
+      durationSec: 12,
+    },
+  });
+
+  // 7. Annonce importante (arabe)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'IMPORTANT',
+      language: 'ar',
+      title: 'السلامة أولاً',
+      body: 'ارتداء معدات الحماية الفردية إلزامي في جميع مناطق الإنتاج. شكراً لالتزامكم.',
+      priority: 5,
+      durationSec: 10,
+    },
+  });
+
+  // 8. Félicitations – naissance
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'CONGRATS',
+      congratsCategory: 'BIRTH',
+      title: 'Félicitations Nadia !',
+      body: 'Toute l’équipe félicite Nadia pour la naissance de sa petite fille Lina. Bienvenue au monde !',
+      durationSec: 10,
+      persons: { create: [{ fullName: 'Nadia Boudiaf', department: 'Logistique' }] },
+    },
+  });
+
+  // 9. Félicitations – ancienneté
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'CONGRATS',
+      congratsCategory: 'SENIORITY',
+      title: '10 ans chez Baladna',
+      body: 'Merci Rachid pour 10 années d’engagement et de savoir-faire au service de nos produits.',
+      durationSec: 10,
+      persons: {
+        create: [{ fullName: 'Rachid Hamidi', jobTitle: 'Conducteur de ligne', department: 'Production' }],
+      },
+    },
+  });
+
+  // 10. Événement (français)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'EVENT',
+      title: 'Journée portes ouvertes familles',
+      body: 'Venez découvrir l’usine avec vos proches : visites guidées, dégustation et animations pour les enfants.',
+      eventAt: day(12, 10, 0),
+      eventLocation: 'Parking principal – Entrée de l’usine',
+      durationSec: 12,
+    },
+  });
+
+  // 11. Événement (anglais)
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'EVENT',
+      language: 'en',
+      title: 'Food Safety Training',
+      body: 'Mandatory session for all quality and production team leaders.',
+      eventAt: day(3, 14, 0),
+      eventLocation: 'Training room – Admin building',
+      durationSec: 10,
+    },
+  });
+
+  // 12. Annonce en attente de validation : NE DOIT PAS apparaître sur les écrans
+  await prisma.content.create({
+    data: {
+      kind: 'ANNOUNCEMENT',
+      type: 'IMPORTANT',
+      status: 'PENDING',
+      title: 'Brouillon en attente de validation',
+      body: 'Cette annonce n’est pas encore validée.',
+      startAt: day(-1),
+      createdById: admin.id,
+    },
+  });
+
+  // --- Bandeau défilant ---------------------------------------------------
+  const tickerMessages: Array<{ text: string; language?: string; active?: boolean }> = [
+    { text: 'Bienvenue chez Baladna Food Industries – La qualité, c’est l’affaire de tous !' },
+    { text: 'Rappel : le port des EPI est obligatoire dans les zones de production.' },
+    { text: 'نتمنى لكم يوم عمل سعيد وآمن', language: 'ar' },
+    { text: 'Le menu de la semaine est affiché à l’entrée de la cantine.' },
+    { text: 'Safety first: report any incident to your supervisor immediately.', language: 'en' },
+    { text: 'Pensez à vous hydrater régulièrement pendant votre poste.' },
+    { text: 'Message désactivé : ne doit pas s’afficher.', active: false },
+  ];
+  for (const [i, m] of tickerMessages.entries()) {
+    await prisma.tickerMessage.create({
+      data: {
+        text: m.text,
+        language: m.language ?? 'fr',
+        active: m.active ?? true,
+        sortOrder: i,
+        createdById: admin.id,
+      },
+    });
+  }
+
+  // --- Compteur sécurité ---------------------------------------------------
+  await prisma.safetyCounter.create({
+    data: { id: 1, lastAccidentAt: day(-128), recordDays: 210 },
+  });
+
+  console.log('[démo] Terminé. Comptes de démonstration (mot de passe : %s) :', password);
+  console.log('        admin@demo.local · rh@demo.local · validateur@demo.local');
+}
+
+main()
+  .catch((err) => {
+    console.error('[démo] Erreur :', err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

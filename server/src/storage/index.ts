@@ -6,18 +6,25 @@
  * cloud (S3) en ajoutant un nouveau "driver", sans rien changer ailleurs.
  */
 import { createReadStream } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { config } from '../config';
 
+export interface ByteRange {
+  start: number;
+  end: number; // inclus
+}
+
 export interface StorageDriver {
-  /** Enregistre un fichier sous une clé (chemin relatif, ex. images/2026/11/abc.webp). */
+  /** Enregistre des données sous une clé (chemin relatif, ex. images/2026/11/abc.webp). */
   put(key: string, data: Buffer): Promise<void>;
-  /** Ouvre un fichier en lecture. */
-  read(key: string): Readable;
-  /** Indique si le fichier existe. */
-  exists(key: string): Promise<boolean>;
+  /** Enregistre un fichier local (gros fichiers : sans tout charger en mémoire). */
+  putFile(key: string, localPath: string): Promise<void>;
+  /** Ouvre un fichier en lecture (en entier, ou une partie pour la lecture vidéo). */
+  read(key: string, range?: ByteRange): Readable;
+  /** Taille en octets, ou null si le fichier n'existe pas. */
+  size(key: string): Promise<number | null>;
   /** Supprime un fichier (sans erreur s'il n'existe pas). */
   remove(key: string): Promise<void>;
 }
@@ -41,16 +48,21 @@ class LocalDiskStorage implements StorageDriver {
     await writeFile(full, data);
   }
 
-  read(key: string): Readable {
-    return createReadStream(this.pathFor(key));
+  async putFile(key: string, localPath: string): Promise<void> {
+    const full = this.pathFor(key);
+    await mkdir(dirname(full), { recursive: true });
+    await copyFile(localPath, full);
   }
 
-  async exists(key: string): Promise<boolean> {
+  read(key: string, range?: ByteRange): Readable {
+    return createReadStream(this.pathFor(key), range);
+  }
+
+  async size(key: string): Promise<number | null> {
     try {
-      await stat(this.pathFor(key));
-      return true;
+      return (await stat(this.pathFor(key))).size;
     } catch {
-      return false;
+      return null;
     }
   }
 

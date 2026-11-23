@@ -5,7 +5,17 @@ import { createServer } from 'node:http';
 import { config } from './config';
 import { createApp } from './app';
 import { prisma } from './db';
+import { scheduleMediaCleanup } from './media/cleanup';
+import { recoverInterruptedVideos } from './media/videos';
+import { scheduleScreenCleanup } from './modules/screens/routes';
 import { setupRealtime } from './realtime';
+
+// Vidéos dont la compression a été interrompue par un arrêt du serveur.
+await recoverInterruptedVideos();
+// Fichiers envoyés mais jamais utilisés (supprimés après 24 h).
+scheduleMediaCleanup();
+// Demandes d'appairage jamais utilisées (supprimées après 24 h).
+scheduleScreenCleanup();
 
 const app = createApp();
 const httpServer = createServer(app);

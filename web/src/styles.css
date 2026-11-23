@@ -1,7 +1,67 @@
 @import "tailwindcss";
 
-/* Couleurs de la marque (à ajuster avec la charte Baladna). */
+/* Couleurs de la marque (à ajuster avec la charte Baladna) et police.
+   Cairo couvre l'arabe et le latin ; elle est intégrée au projet
+   (@fontsource) pour fonctionner sans Internet. */
 @theme {
   --color-brand: #0b6e4f;
   --color-brand-dark: #08513a;
+  --font-sans: 'Cairo Variable', system-ui, 'Segoe UI', Arial, sans-serif;
 }
+
+/* ------------------------------------------------------------------ */
+/* Animations du lecteur                                               */
+/* ------------------------------------------------------------------ */
+
+/* Entrée d'une diapositive */
+@keyframes slide-in {
+  from { opacity: 0; transform: scale(1.04); }
+  to   { opacity: 1; transform: none; }
+}
+/* Sortie d'une diapositive (fondu enchaîné) */
+@keyframes slide-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+/* Apparition échelonnée des éléments d'une diapositive */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(40px); }
+  to   { opacity: 1; transform: none; }
+}
+/* Barre de progression de la diapositive */
+@keyframes progress {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+/* Bandeau défilant : la piste contient 2 copies, on la décale de 50 % */
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+/* Pulsation douce (annonce importante) */
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 rgb(255 255 255 / 0.45); }
+  70%  { box-shadow: 0 0 0 48px rgb(255 255 255 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(255 255 255 / 0); }
+}
+/* Flottement léger (décorations) */
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50%      { transform: translateY(-24px) rotate(8deg); }
+}
+
+/* Alerte urgente : clignotement et bandes de signalisation */
+@keyframes alert-flash {
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 0.35; }
+}
+.alert-flash { animation: alert-flash 1.6s ease-in-out infinite; }
+.alert-stripes {
+  background: repeating-linear-gradient(-45deg, #facc15 0 40px, #111827 40px 80px);
+}
+
+.slide-in  { animation: slide-in 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.slide-out { animation: slide-out 900ms ease-in both; }
+.rise      { animation: rise 800ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pulse-ring { animation: pulse-ring 2.4s ease-out infinite; }
+.float     { animation: float 6s ease-in-out infinite; }

@@ -4,6 +4,7 @@
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/cairo';
 import '../styles.css';
 import { SystemStatus } from '../lib/SystemStatus';
 
@@ -28,7 +29,7 @@ function Home() {
 
       <section>
         <h2 className="mb-2 font-semibold">État du système</h2>
-        <SystemStatus namespace="/admin" />
+        <SystemStatus />
       </section>
     </main>
   );
