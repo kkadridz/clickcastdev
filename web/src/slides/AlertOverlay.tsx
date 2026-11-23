@@ -3,7 +3,7 @@
  * jusqu'à ce qu'elle soit retirée depuis le back-office.
  * Utilisée par le lecteur et par l'aperçu du back-office.
  */
-import { Info, Siren, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Info, Siren, TriangleAlert, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import type { AlertLevel, PlayerAlert } from '@baladna/shared';
 
 const LEVELS: Record<AlertLevel, { fr: string; ar: string; color: string; dark: string; icon: LucideIcon; flash: boolean }> = {
@@ -12,7 +12,8 @@ const LEVELS: Record<AlertLevel, { fr: string; ar: string; color: string; dark: 
   INFO: { fr: 'INFORMATION URGENTE', ar: 'معلومة عاجلة', color: '#2563eb', dark: '#1e3a8a', icon: Info, flash: false },
 };
 
-export function AlertOverlay({ alert }: { alert: PlayerAlert }) {
+/** soundBlocked : le navigateur de l'écran bloque le son (affiché pour le technicien). */
+export function AlertOverlay({ alert, soundBlocked = false }: { alert: PlayerAlert; soundBlocked?: boolean }) {
   const level = LEVELS[alert.level] ?? LEVELS.SAFETY;
   const Icon = level.icon;
   const since = new Date(alert.activatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -46,7 +47,15 @@ export function AlertOverlay({ alert }: { alert: PlayerAlert }) {
             {alert.message}
           </p>
         )}
-        <div className="mt-14 rounded-full bg-black/25 px-8 py-3 text-3xl font-semibold">Alerte en cours depuis {since}</div>
+        <div className="mt-14 flex items-center gap-4 rounded-full bg-black/25 px-8 py-3 text-3xl font-semibold">
+          {alert.sound && <Volume2 className="size-9 animate-pulse" aria-label="Alerte sonore" />}
+          Alerte en cours depuis {since}
+        </div>
+        {soundBlocked && (
+          <div className="mt-6 flex items-center gap-3 rounded-xl bg-black/50 px-6 py-2 text-2xl">
+            <VolumeX className="size-7" /> Son bloqué par le navigateur : touchez l’écran ou appuyez sur une touche pour l’activer
+          </div>
+        )}
       </div>
     </div>
   );

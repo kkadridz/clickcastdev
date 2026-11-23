@@ -57,7 +57,7 @@ export async function activeAlertFor(orgId: string, zoneId: string | null | 'ALL
   const zoneFilter: Prisma.EmergencyAlertWhereInput =
     zoneId === 'ALL' ? {} : { OR: [{ zones: { none: {} } }, ...(zoneId ? [{ zones: { some: { zoneId } } }] : [])] };
   const a = await prisma.emergencyAlert.findFirst({
-    where: { organizationId: orgId, clearedAt: null, ...zoneFilter },
+    where: { organizationId: orgId, status: 'ACTIVE', ...zoneFilter },
     orderBy: { activatedAt: 'desc' },
   });
   return a ? toPlayerAlert(a) : null;

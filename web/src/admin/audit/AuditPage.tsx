@@ -26,7 +26,10 @@ const ACTION_LABELS: Record<string, string> = {
   REORDER: 'Nouvel ordre',
   ACTIVATE: 'Activation',
   DEACTIVATE: 'Désactivation',
+  ALERT_REQUEST: 'Alerte demandée (à valider)',
   ALERT_ON: 'Alerte déclenchée',
+  ALERT_REJECT: 'Alerte refusée',
+  ALERT_CANCEL: 'Demande d’alerte annulée',
   ALERT_OFF: 'Alerte retirée',
   ACCIDENT: 'Accident déclaré',
 };

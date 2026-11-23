@@ -71,6 +71,14 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Alerte urgente** : remplace immédiatement l'affichage de toute l'entité (par défaut) ou de
   certaines zones, jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
   rouge le rappelle sur toutes les pages du back-office tant qu'elle est active.
+  - **Validation** : une alerte demandée par un Editor reste « en attente » jusqu'à sa validation
+    par un Publisher (ou Admin), qui la voit avec une pastille dans le menu ; un Publisher la
+    déclenche directement. Refus avec motif obligatoire ; l'auteur peut annuler sa demande.
+  - **Message sonore** (activable / désactivable à chaque alerte) : sirène d'évacuation,
+    alarme de sécurité ou carillon d'information, répété en boucle sur les écrans jusqu'au
+    retrait. Sons générés par le navigateur (aucun fichier, fonctionne hors ligne), bouton
+    « Écouter » dans le back-office. Sur les mini PC, lancer le navigateur avec l'option
+    `--autoplay-policy=no-user-gesture-required` pour que le son démarre sans clic.
 - **Jours sans accident** (un compteur par entité) : compteur affiché en haut des écrans (calculé chaque jour, même
   hors ligne), bouton « Déclarer un accident », record, correction manuelle.
 - **Mise en veille planifiée** : plannings hebdomadaires (plages pouvant passer
@@ -97,8 +105,8 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 |---|---|
 | **Super Admin** | tout, sur toutes les entités (verrouillé) |
 | **Admin** | tout dans son entité (sauf entités et messages de groupe) |
-| **Publisher** | valider / refuser, publier, bandeau, alertes, compteur sécurité, historique |
-| **Editor** | créer annonces et vidéos (soumises à validation), bandeau, alertes |
+| **Publisher** | valider / refuser (contenus et alertes), publier, bandeau, alertes, compteur sécurité, historique |
+| **Editor** | créer annonces, vidéos et alertes (soumises à validation), bandeau |
 | **Device Manager** | écrans, zones, mise en veille (sans toucher aux contenus) |
 | **Viewer** | consultation seule |
 

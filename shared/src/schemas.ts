@@ -3,7 +3,7 @@
  * serveur appliquent exactement les mêmes contrôles.
  */
 import { z } from 'zod';
-import { ALERT_LEVELS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+import { ALERT_LEVELS, ALERT_SOUNDS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
 import { TARGET_MODES } from './permissions';
 
 /** Texte facultatif : les chaînes vides deviennent null. */
@@ -308,12 +308,17 @@ export const alertSchema = z.object({
   zoneIds: z.array(z.string().min(1)).max(100).default([]),
   title: z.string().trim().min(1, 'Titre obligatoire').max(80, '80 caractères maximum'),
   message: z.string().trim().max(300, '300 caractères maximum').default(''),
+  /** Son répété sur les écrans ; null = alerte silencieuse */
+  sound: z.enum(ALERT_SOUNDS).nullable().default(null),
 });
 export type AlertInput = z.input<typeof alertSchema>;
 
 export const rejectSchema = z.object({
   reason: z.string().trim().min(1, 'Indiquez le motif du refus').max(300),
 });
+
+/** Refus d'une alerte (motif obligatoire pour le valideur, facultatif pour l'auteur qui annule). */
+export const alertRejectSchema = z.object({ reason: z.string().trim().max(300).default('') });
 
 /** Transforme les erreurs Zod en { "champ": "message" } (premier message par champ). */
 export function fieldErrors(error: z.ZodError): Record<string, string> {

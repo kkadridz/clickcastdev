@@ -1,5 +1,7 @@
 import type {
   AlertLevel,
+  AlertSound,
+  AlertStatus,
   AnnouncementType,
   CongratsCategory,
   ContentKind,
@@ -161,6 +163,8 @@ export interface PlayerAlert {
   level: AlertLevel;
   title: string;
   message: string;
+  /** Son répété tant que l'alerte est affichée (null = silencieuse) */
+  sound: AlertSound | null;
   activatedAt: string;
 }
 
@@ -318,6 +322,7 @@ export interface SafetyDto {
 export interface ContentStatsDto {
   pendingAnnouncements: number;
   pendingVideos: number;
+  pendingAlerts: number;
 }
 
 export interface RoleDto {
@@ -346,11 +351,20 @@ export interface OrganizationDto {
   screenCount: number;
 }
 
-export interface AlertDto extends PlayerAlert {
+export interface AlertDto extends Omit<PlayerAlert, 'activatedAt'> {
   organizationId: string;
+  status: AlertStatus;
   /** Zones visées (vide = toute l'entité) */
   zoneIds: string[];
+  createdAt: string;
+  createdBy: { id: string; name: string } | null;
+  /** Mise à l'écran (null tant qu'elle n'est pas validée) ; activatedBy = valideur */
+  activatedAt: string | null;
   activatedBy: { id: string; name: string } | null;
+  /** Retrait, refus ou annulation */
   clearedAt: string | null;
   clearedBy: { id: string; name: string } | null;
+  rejectReason: string | null;
+  /** Actions permises à l'utilisateur connecté */
+  can: { approve: boolean; reject: boolean; cancel: boolean; clear: boolean };
 }

@@ -17,6 +17,7 @@ import { Eye } from 'lucide-react';
 import { ANNOUNCEMENT_TYPES, isAwake, type AnnouncementType } from '@baladna/shared';
 import { AlertOverlay } from '../slides/AlertOverlay';
 import { Header, HEADER_HEIGHT } from './Header';
+import { useAlertSound } from './useAlertSound';
 import { IdleScreen } from './IdleScreen';
 import { PairingScreen } from './PairingScreen';
 import { Rotation } from './Rotation';
@@ -88,6 +89,9 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
   const sleeping = !preview && !isAwake(snapshot?.sleep, now);
   useEffect(() => reportSleeping(sleeping), [sleeping]);
 
+  // Son de l'alerte (répété en boucle) ; muet dans l'aperçu du back-office.
+  const soundBlocked = useAlertSound(snapshot?.alert, !preview);
+
   if (sleeping && !snapshot?.alert) {
     // Écran noir : rien n'est affiché ni lu (vidéos arrêtées).
     return <div className="fixed inset-0 bg-black" aria-label="Écran en veille" />;
@@ -103,7 +107,7 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
         <Ticker messages={ticker} />
       </div>
       {/* L'alerte urgente recouvre tout l'écran. */}
-      {snapshot?.alert && <AlertOverlay alert={snapshot.alert} />}
+      {snapshot?.alert && <AlertOverlay alert={snapshot.alert} soundBlocked={soundBlocked} />}
       {preview && (
         <div className="absolute top-40 right-8 z-40 flex items-center gap-3 rounded-full bg-black/70 px-6 py-3 text-2xl font-bold text-white">
           <Eye className="size-7" /> APERÇU

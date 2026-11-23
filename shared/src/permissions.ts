@@ -54,7 +54,8 @@ export const PERMISSION_GROUPS = [
     key: 'alerts',
     label: 'Alerte urgente',
     permissions: [
-      { key: 'alerts.trigger', label: 'Déclencher' },
+      { key: 'alerts.trigger', label: 'Déclencher (soumis à validation)' },
+      { key: 'alerts.approve', label: 'Valider / refuser, déclencher sans validation' },
       { key: 'alerts.clear', label: 'Retirer' },
     ],
   },
@@ -113,18 +114,18 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
   PUBLISHER: {
     name: 'Publisher',
     label: 'Publieur',
-    description: 'Valide ou refuse les contenus, publie directement, gère bandeau, alertes et compteur sécurité',
+    description: 'Valide ou refuse les contenus et les alertes, publie directement, gère bandeau, alertes et compteur sécurité',
     permissions: [
       ...VIEW,
       'announcements.edit', 'announcements.delete', 'announcements.approve', 'announcements.publish',
       'videos.edit', 'videos.delete', 'videos.approve', 'videos.publish',
-      'ticker.manage', 'alerts.trigger', 'alerts.clear', 'safety.manage', 'audit.view',
+      'ticker.manage', 'alerts.trigger', 'alerts.approve', 'alerts.clear', 'safety.manage', 'audit.view',
     ],
   },
   EDITOR: {
     name: 'Editor',
     label: 'Éditeur',
-    description: 'Crée annonces et vidéos et les soumet à validation ; gère le bandeau ; peut déclencher une alerte',
+    description: 'Crée annonces, vidéos et alertes et les soumet à validation ; gère le bandeau',
     permissions: [...VIEW, 'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear'],
   },
   VIEWER: {

@@ -101,6 +101,25 @@ export const ALERT_LEVEL_LABELS: Record<AlertLevel, string> = {
   INFO: 'Information urgente',
 };
 
+/** Sons d'alerte (répétés en boucle sur les écrans tant que l'alerte est affichée). */
+export const ALERT_SOUNDS = ['EVACUATION', 'SAFETY', 'INFO'] as const;
+export type AlertSound = (typeof ALERT_SOUNDS)[number];
+export const ALERT_SOUND_LABELS: Record<AlertSound, string> = {
+  EVACUATION: 'Sirène d’évacuation',
+  SAFETY: 'Alarme de sécurité',
+  INFO: 'Carillon d’information urgente',
+};
+
+/** Cycle de vie d'une alerte. */
+export const ALERT_STATUSES = ['PENDING', 'ACTIVE', 'CLEARED', 'REJECTED'] as const;
+export type AlertStatus = (typeof ALERT_STATUSES)[number];
+export const ALERT_STATUS_LABELS: Record<AlertStatus, string> = {
+  PENDING: 'En attente de validation',
+  ACTIVE: 'À l’écran',
+  CLEARED: 'Retirée',
+  REJECTED: 'Refusée',
+};
+
 /** Emplacements proposés pour les écrans (saisie libre possible). */
 export const SCREEN_LOCATIONS = ['Production', 'Cantine', 'Entrée', 'Bureaux', 'Logistique', 'Vestiaires'];
 

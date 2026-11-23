@@ -25,13 +25,13 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { ContentStatsDto, Permission } from '@baladna/shared';
+import { ADMIN_EVENTS, type ContentStatsDto, type Permission } from '@baladna/shared';
 import { api } from '../lib/api';
 import { cn } from '../slides/parts';
 import { useAccess, useAuth, useUser } from './auth';
 import { LanguageSwitcher, useT } from './i18n';
 import { OrgSwitcher, useOrg } from './org';
-import { closeAdminSocket, useActiveAlerts } from './realtime';
+import { closeAdminSocket, useActiveAlerts, useAdminEvent } from './realtime';
 import { APP_NAME, APP_SLOGAN } from '../brand';
 
 
@@ -72,7 +72,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   },
   {
     title: 'Sécurité',
-    items: [{ to: '/alerte', label: 'Alerte urgente', icon: Siren, perms: ['alerts.trigger', 'alerts.clear'], danger: true }],
+    items: [{ to: '/alerte', label: 'Alerte urgente', icon: Siren, perms: ['alerts.trigger', 'alerts.approve', 'alerts.clear'], danger: true, badge: 'pendingAlerts' }],
   },
   {
     title: 'Administration',
@@ -114,6 +114,8 @@ function usePendingStats(enabled: boolean) {
     if (enabled) api<ContentStatsDto>('/contents/stats').then(setStats).catch(() => undefined);
   }, [enabled]);
   useEffect(load, [load, location.pathname, location.state]);
+  // Une alerte demandée / validée ailleurs : mise à jour immédiate de la pastille.
+  useAdminEvent(ADMIN_EVENTS.alert, load);
   useEffect(() => {
     const timer = setInterval(load, 60_000);
     return () => clearInterval(timer);
@@ -128,7 +130,7 @@ export function Layout() {
   const { org, can } = useOrg();
   const { t } = useT();
   const { alerts } = useActiveAlerts();
-  const stats = usePendingStats(can('announcements.approve') || can('videos.approve'));
+  const stats = usePendingStats(can('announcements.approve') || can('videos.approve') || can('alerts.approve'));
 
   const [collapsed, toggleCollapsed] = useCollapsed();
 

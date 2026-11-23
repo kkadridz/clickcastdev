@@ -78,6 +78,7 @@ model User {
   tickerMessages    TickerMessage[]
   mediaFiles        MediaFile[]
   auditLogs         AuditLog[]
+  alertsCreated     EmergencyAlert[] @relation("AlertCreatedBy")
   alertsActivated   EmergencyAlert[] @relation("AlertActivatedBy")
   alertsCleared     EmergencyAlert[] @relation("AlertClearedBy")
 }
@@ -415,7 +416,13 @@ model SleepRule {
 // ---------------------------------------------------------------------
 
 /// Alerte qui remplace l'affichage des écrans de l'entité (ou de certaines zones)
-/// jusqu'à son retrait (clearedAt).
+/// jusqu'à son retrait.
+///
+/// Cycle de vie (status) :
+///   PENDING  → demandée, en attente de validation par un Publisher
+///   ACTIVE   → affichée sur les écrans (validée, ou déclenchée directement par un valideur)
+///   CLEARED  → retirée (clearedAt / clearedBy)
+///   REJECTED → refusée ou annulée avant diffusion (clearedAt / clearedBy + rejectReason)
 model EmergencyAlert {
   id             String       @id @default(cuid())
   organizationId String
@@ -424,16 +431,27 @@ model EmergencyAlert {
   message        String
   /// SAFETY | EVACUATION | INFO
   level          String       @default("SAFETY")
+  /// Son répété sur les écrans : EVACUATION | SAFETY | INFO ; null = alerte silencieuse
+  sound          String?
+  /// PENDING | ACTIVE | CLEARED | REJECTED
+  status         String       @default("ACTIVE")
   /// Zones visées (aucune = toute l'entité)
   zones          AlertZone[]
-  activatedAt    DateTime     @default(now())
+  /// Demande (auteur)
+  createdAt      DateTime     @default(now())
+  createdById    String?
+  createdBy      User?        @relation("AlertCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  /// Mise en diffusion (null tant qu'elle n'est pas validée) ; activatedBy = valideur
+  activatedAt    DateTime?
   activatedById  String?
   activatedBy    User?        @relation("AlertActivatedBy", fields: [activatedById], references: [id], onDelete: SetNull)
+  /// Retrait, refus ou annulation
   clearedAt      DateTime?
   clearedById    String?
   clearedBy      User?        @relation("AlertClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  rejectReason   String?
 
-  @@index([organizationId, clearedAt])
+  @@index([organizationId, status])
 }
 
 model AlertZone {

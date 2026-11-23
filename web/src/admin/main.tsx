@@ -61,7 +61,7 @@ function AppRoutes() {
         <Route path="ecrans" element={<RequirePerm perms={['screens.view', 'screens.manage', 'zones.manage']}><ScreensPage /></RequirePerm>} />
         <Route path="veille" element={<RequirePerm perms={['schedules.manage']}><SchedulesPage /></RequirePerm>} />
         <Route path="securite" element={<RequirePerm perms={['safety.view', 'safety.manage']}><SafetyPage /></RequirePerm>} />
-        <Route path="alerte" element={<RequirePerm perms={['alerts.trigger', 'alerts.clear']}><AlertPage /></RequirePerm>} />
+        <Route path="alerte" element={<RequirePerm perms={['alerts.trigger', 'alerts.approve', 'alerts.clear']}><AlertPage /></RequirePerm>} />
         <Route path="utilisateurs" element={<RequirePerm perms={['users.manage']}><UsersPage /></RequirePerm>} />
         <Route path="roles" element={<RequirePerm perms={['roles.manage']}><RolesPage /></RequirePerm>} />
         <Route path="historique" element={<RequirePerm perms={['audit.view']}><AuditPage /></RequirePerm>} />
