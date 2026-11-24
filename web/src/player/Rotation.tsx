@@ -1,5 +1,6 @@
 /**
- * Zone principale : rotation automatique des annonces et vidéos, avec fondu enchaîné.
+ * Zone principale : rotation automatique des annonces, vidéos, proverbes / idées
+ * du jour et employés du mois, avec fondu enchaîné.
  *
  *  - Une annonce reste affichée "durationSec" secondes.
  *  - Une vidéo est lue jusqu'au bout (avec un minuteur de secours au cas où
@@ -9,9 +10,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerContent } from '@baladna/shared';
-import { Slide } from '../slides';
 import { VideoSlide } from '../slides/VideoSlide';
 import { IdleScreen } from './IdleScreen';
+import { ItemSlide, type RotationItem } from './specialItems';
 
 /** Durée du fondu enchaîné entre deux diapositives (cf. .slide-in/.slide-out). */
 const TRANSITION_MS = 900;
@@ -19,15 +20,15 @@ const TRANSITION_MS = 900;
 const VIDEO_SAFETY_MARGIN_SEC = 10;
 
 interface Shown {
-  item: PlayerContent;
+  item: RotationItem;
   /** Numéro de passage : relance les animations même si c'est le même contenu. */
   cycle: number;
 }
 
-const isVideo = (c: PlayerContent) => c.kind === 'VIDEO';
-const minDuration = (c: PlayerContent) => Math.max(c.durationSec, 3);
+const isVideo = (c: RotationItem): c is PlayerContent => c.kind === 'VIDEO';
+const minDuration = (c: RotationItem) => Math.max(c.durationSec, 3);
 
-export function Rotation({ items, now }: { items: PlayerContent[]; now: Date }) {
+export function Rotation({ items, now }: { items: RotationItem[]; now: Date }) {
   const [cursor, setCursor] = useState({ index: 0, cycle: 0 });
   const [leaving, setLeaving] = useState<Shown | null>(null);
 
@@ -83,14 +84,18 @@ export function Rotation({ items, now }: { items: PlayerContent[]; now: Date }) 
       {leaving && (
         <div key={`${leaving.item.id}-${leaving.cycle}`} className="slide-out absolute inset-0">
           {/* Une vidéo qui s'efface n'est pas relancée : simple fond noir. */}
-          {isVideo(leaving.item) ? <div className="absolute inset-0 bg-black" /> : <Slide content={leaving.item} now={now} />}
+          {isVideo(leaving.item) ? (
+            <div className="absolute inset-0 bg-black" />
+          ) : (
+            <ItemSlide item={leaving.item} slotKey={`${leaving.item.id}-${leaving.cycle}`} now={now} />
+          )}
         </div>
       )}
       <div key={`${current.id}-${cycle}`} className="slide-in absolute inset-0">
         {isVideo(current) ? (
           <VideoSlide content={current} loop={items.length === 1} onEnded={() => advance(cycle)} />
         ) : (
-          <Slide content={current} now={now} />
+          <ItemSlide item={current} slotKey={`${current.id}-${cycle}`} now={now} />
         )}
       </div>
 

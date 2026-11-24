@@ -29,6 +29,7 @@ import {
   colorOf,
 } from './parts';
 import { congratsLabel, formatDate, formatTime, quote, relativeDay, word } from './i18n';
+import { WelcomeProfileSlide } from './WelcomeProfileSlide';
 
 export interface SlideProps {
   content: PlayerContent;
@@ -39,6 +40,8 @@ export interface SlideProps {
 // Bienvenue aux nouveaux collaborateurs
 // ---------------------------------------------------------------------
 export function NewJoinerSlide({ content }: SlideProps) {
+  // Modèle « Portrait et parcours » (annonce de nomination).
+  if (content.layout === 'PROFILE') return <WelcomeProfileSlide content={content} />;
   const color = colorOf(content);
   const lang = content.language;
   const persons = content.persons;

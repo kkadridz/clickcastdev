@@ -38,6 +38,40 @@ export const ANNOUNCEMENT_TEMPLATES: Record<
   EVENT: { label: 'Événement', color: '#ea580c', icon: 'calendar-clock' },
 };
 
+/** Proverbes : provenance. */
+export const PROVERB_SOURCES = ['LIBRARY', 'EXCEL', 'ONLINE', 'MANUAL'] as const;
+export type ProverbSource = (typeof PROVERB_SOURCES)[number];
+export const PROVERB_SOURCE_LABELS: Record<ProverbSource, string> = {
+  LIBRARY: 'Bibliothèque intégrée',
+  EXCEL: 'Import Excel',
+  ONLINE: 'En ligne (ZenQuotes)',
+  MANUAL: 'Saisi à la main',
+};
+
+/** Adresse par défaut à laquelle les employés envoient leurs idées (QR code). */
+export const DEFAULT_IDEA_EMAIL = 'idea@baladna-algeria.com';
+
+/** Employé du mois : motifs de proposition. */
+export const NOMINATION_REASONS = ['SAFETY', 'QUALITY', 'TEAMWORK', 'INNOVATION', 'PERFORMANCE', 'ATTENDANCE', 'CUSTOMER', 'OTHER'] as const;
+export type NominationReason = (typeof NOMINATION_REASONS)[number];
+export const NOMINATION_REASON_LABELS: Record<NominationReason, string> = {
+  SAFETY: 'Exemplaire en sécurité',
+  QUALITY: 'Qualité du travail',
+  TEAMWORK: 'Esprit d’équipe',
+  INNOVATION: 'Idée ou amélioration',
+  PERFORMANCE: 'Performance remarquable',
+  ATTENDANCE: 'Assiduité et ponctualité',
+  CUSTOMER: 'Service aux clients / collègues',
+  OTHER: 'Autre',
+};
+export const NOMINATION_STATUSES = ['PROPOSED', 'SELECTED', 'NOT_SELECTED'] as const;
+export type NominationStatus = (typeof NOMINATION_STATUSES)[number];
+export const NOMINATION_STATUS_LABELS: Record<NominationStatus, string> = {
+  PROPOSED: 'En attente de décision',
+  SELECTED: 'Lauréat',
+  NOT_SELECTED: 'Non retenu',
+};
+
 /** Catégories de félicitations. */
 export const CONGRATS_CATEGORIES = [
   'BIRTH',
@@ -47,6 +81,21 @@ export const CONGRATS_CATEGORIES = [
   'OTHER',
 ] as const;
 export type CongratsCategory = (typeof CONGRATS_CATEGORIES)[number];
+
+/** Modèles de l'annonce « Bienvenue ». */
+export const WELCOME_LAYOUTS = ['STANDARD', 'PROFILE'] as const;
+export type WelcomeLayout = (typeof WELCOME_LAYOUTS)[number];
+export const WELCOME_LAYOUT_LABELS: Record<WelcomeLayout, string> = {
+  STANDARD: 'Cartes de bienvenue',
+  PROFILE: 'Portrait et parcours',
+};
+export const WELCOME_LAYOUT_HINTS: Record<WelcomeLayout, string> = {
+  STANDARD: 'Un ou plusieurs nouveaux collaborateurs, avec un message de bienvenue',
+  PROFILE: 'Une personne : grande photo et parcours professionnel détaillé, comme une annonce de nomination',
+};
+/** Longueur maximale du texte : modèle « portrait et parcours » / autres annonces. */
+export const PROFILE_BODY_MAX = 1800;
+export const BODY_MAX = 600;
 
 /** Circuit de validation d'un contenu. */
 export const CONTENT_STATUSES = [

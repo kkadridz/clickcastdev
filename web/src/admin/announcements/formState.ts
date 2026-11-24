@@ -13,6 +13,7 @@ import type {
   PlayerContent,
   SaveAction,
   TargetMode,
+  WelcomeLayout,
 } from '@baladna/shared';
 
 export interface PersonForm {
@@ -45,6 +46,8 @@ export interface FormState {
   offFrom: string;
   offTo: string;
   congratsCategory: CongratsCategory | '';
+  /** Modèle de « Bienvenue » : cartes ou portrait et parcours. */
+  layout: WelcomeLayout;
   persons: PersonForm[];
   /** Ciblage : toute l'entité, certaines zones, ou plusieurs entités (groupe). */
   targetMode: TargetMode;
@@ -105,6 +108,7 @@ export function emptyForm(): FormState {
     offFrom: '',
     offTo: '',
     congratsCategory: '',
+    layout: 'STANDARD',
     persons: [],
     targetMode: 'ENTITY',
     zoneIds: [],
@@ -128,6 +132,7 @@ export function fromDto(c: ContentDto): FormState {
     offFrom: toDateInput(c.offFrom),
     offTo: toDateInput(c.offTo),
     congratsCategory: c.congratsCategory ?? '',
+    layout: c.layout ?? 'STANDARD',
     targetMode: c.targetMode,
     zoneIds: c.zoneIds,
     organizationIds: c.organizationIds,
@@ -172,6 +177,7 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
     offFrom: fromDateInput(s.offFrom),
     offTo: fromDateInput(s.offTo),
     congratsCategory: s.congratsCategory || null,
+    layout: s.type === 'NEW_JOINER' ? s.layout : null,
     // Seuls ces types comportent des personnes (les autres ignorent la liste).
     persons: (hasPersons(s.type) ? s.persons : []).map((p) => ({
       fullName: p.fullName,
@@ -214,6 +220,7 @@ export function toPreview(s: FormState): PlayerContent {
     offFrom: fromDateInput(s.offFrom),
     offTo: fromDateInput(s.offTo),
     congratsCategory: s.congratsCategory || null,
+    layout: s.type === 'NEW_JOINER' ? s.layout : null,
     persons: (hasPersons(s.type) ? s.persons : []).map((p) => ({
       id: p.key,
       fullName: p.fullName.trim() || 'Prénom Nom',

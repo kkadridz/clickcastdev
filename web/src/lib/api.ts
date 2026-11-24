@@ -111,9 +111,26 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
   form.append('file', file);
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'same-origin' });
+    res = await fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'same-origin', headers: orgHeader() });
   } catch {
     throw new ApiError(0, 'Serveur injoignable : vérifiez la connexion réseau');
   }
   return handle<T>(res, path);
+}
+
+/** Téléchargement d'un fichier produit par le serveur (ex. canevas Excel). */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { credentials: 'same-origin', headers: orgHeader() });
+  } catch {
+    throw new ApiError(0, 'Serveur injoignable : vérifiez la connexion réseau');
+  }
+  if (!res.ok) await handle(res, path);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

@@ -24,6 +24,8 @@ import { playerRouter } from './modules/player/routes';
 import { tickerRouter } from './modules/ticker/routes';
 import { suggestionsRouter } from './modules/suggestions/routes';
 import { screenNetworksRouter } from './modules/screens/networks';
+import { inspirationRouter } from './modules/inspiration/routes';
+import { nominationsRouter } from './modules/nominations/routes';
 
 const APP_VERSION = process.env.npm_package_version ?? '0.1.0';
 
@@ -82,6 +84,8 @@ export function createApp() {
   api.use('/organizations', organizationsRouter);
   api.use('/suggestions', suggestionsRouter);
   api.use('/screen-networks', screenNetworksRouter);
+  api.use('/inspiration', inspirationRouter);
+  api.use('/nominations', nominationsRouter);
 
   // Toute autre route /api inconnue → 404 en JSON.
   api.use((_req, res) => {

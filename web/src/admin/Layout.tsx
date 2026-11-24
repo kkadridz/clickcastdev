@@ -21,8 +21,10 @@ import {
   MonitorSmartphone,
   Moon,
   Newspaper,
+  Quote,
   ShieldCheck,
   Siren,
+  Trophy,
   UserRound,
   Users,
   type LucideIcon,
@@ -61,6 +63,8 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: '/suggestions', label: 'Suggestions', icon: Lightbulb, perms: ['announcements.edit', 'announcements.publish'], badge: 'suggestions' },
       { to: '/bandeau', label: 'Bandeau défilant', icon: Newspaper, perms: ['ticker.view', 'ticker.manage'] },
       { to: '/videos', label: 'Vidéos', icon: Clapperboard, perms: ['videos.view'], badge: 'pendingVideos' },
+      { to: '/proverbes-idees', label: 'Proverbes et idées', icon: Quote, perms: ['inspiration.manage'] },
+      { to: '/employe-du-mois', label: 'Employé du mois', icon: Trophy, perms: ['employeeOfMonth.propose', 'employeeOfMonth.decide'], badge: 'pendingNominations' },
       { to: '/securite', label: 'Jours sans accident', icon: ShieldCheck, perms: ['safety.view', 'safety.manage'] },
     ],
   },
@@ -153,7 +157,7 @@ export function Layout() {
   const { t } = useT();
   const { alerts } = useActiveAlerts();
   const stats = usePendingStats(
-    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('announcements.edit') || can('announcements.publish') || can('screens.view'),
+    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('announcements.edit') || can('announcements.publish') || can('screens.view') || can('employeeOfMonth.decide'),
   );
 
   const [collapsed, toggleCollapsed] = useCollapsed();

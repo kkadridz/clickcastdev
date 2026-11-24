@@ -43,5 +43,7 @@ export function syncMediaCache(snapshot: PlayerSnapshot) {
     if (c.videoUrl) urls.add(c.videoUrl);
     for (const p of c.persons) if (p.photoUrl) urls.add(p.photoUrl);
   }
+  for (const e of snapshot.employeesOfMonth ?? []) if (e.photoUrl) urls.add(e.photoUrl);
+  if (snapshot.inspiration?.qrImageUrl) urls.add(snapshot.inspiration.qrImageUrl);
   post({ type: 'media', urls: [...urls] });
 }

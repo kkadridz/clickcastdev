@@ -32,6 +32,10 @@ const ACTION_LABELS: Record<string, string> = {
   ALERT_CANCEL: 'Demande d’alerte annulée',
   ALERT_OFF: 'Alerte retirée',
   ACCIDENT: 'Accident déclaré',
+  IMPORT: 'Import',
+  NOMINATION_SELECT: 'Employé du mois désigné',
+  NOMINATION_REJECT: 'Proposition non retenue',
+  NOMINATION_RESET: 'Proposition remise en attente',
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -46,6 +50,10 @@ const ENTITY_LABELS: Record<string, string> = {
   SleepSchedule: 'Planning de veille',
   CustomOccasion: 'Date importante',
   AllowedScreenNetwork: 'Adresse IP autorisée',
+  Proverb: 'Proverbe',
+  DailyIdea: 'Idée du jour',
+  InspirationSettings: 'Proverbes et idées (réglages)',
+  EmployeeNomination: 'Employé du mois',
 };
 
 const ACTION_COLORS: Record<string, string> = {

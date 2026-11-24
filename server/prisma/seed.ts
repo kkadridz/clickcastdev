@@ -11,6 +11,7 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/db';
 import { ensureSystemRoles } from '../src/modules/access/access';
+import { PROVERB_LIBRARY } from '../src/modules/inspiration/library';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -79,6 +80,8 @@ async function main() {
   await account('editeur.qatar@demo.local', 'Éditeur Qatar (Production)', [
     { roleId: await roleId('EDITOR'), organizationId: qa.id, zoneIds: [qaProduction.id] },
   ]);
+  const manager = await account('manager@demo.local', 'Manager Production', [{ roleId: await roleId('MANAGER'), organizationId: dz.id }]);
+  const direction = await account('direction@demo.local', 'Direction', [{ roleId: await roleId('DIRECTION'), organizationId: dz.id }]);
 
   // --- Annonces ----------------------------------------------------------
   // Champs communs : validées, visibles depuis hier, sans date de fin.
@@ -340,9 +343,69 @@ async function main() {
     },
   });
 
+  // --- Proverbes et idée du jour (El Djazair) -------------------------------
+  await prisma.inspirationSettings.create({ data: { organizationId: dz.id } }); // 3 proverbes puis 1 idée, toutes les 3 annonces
+  for (const p of PROVERB_LIBRARY) {
+    await prisma.proverb.create({ data: { organizationId: dz.id, text: p.text, author: p.author, language: p.language, source: 'LIBRARY' } });
+  }
+  await prisma.dailyIdea.create({
+    data: {
+      organizationId: dz.id,
+      text: 'Installer un tableau de suggestions à la cantine pour recueillir les idées des équipes de nuit.',
+      employeeName: 'Karim B.',
+      department: 'Production – équipe de nuit',
+      language: 'fr',
+      createdById: admin.id,
+    },
+  });
+  await prisma.dailyIdea.create({
+    data: {
+      organizationId: dz.id,
+      text: 'وضع ملصقات بالألوان على الصمامات لتسهيل التعرف عليها أثناء التنظيف.',
+      employeeName: 'سمير ع.',
+      department: 'الصيانة',
+      language: 'ar',
+      createdById: admin.id,
+    },
+  });
+
+  // --- Employé du mois (El Djazair) -----------------------------------------
+  const thisMonth = new Date();
+  const month = `${thisMonth.getFullYear()}-${String(thisMonth.getMonth() + 1).padStart(2, '0')}`;
+  await prisma.employeeNomination.create({
+    data: {
+      organizationId: dz.id,
+      month,
+      fullName: 'Amina Belkacem',
+      jobTitle: 'Opératrice de conditionnement',
+      department: 'Production',
+      reason: 'SAFETY',
+      details: 'A repéré une fuite sur la ligne 3 et a sécurisé la zone avant l’arrivée de la maintenance. Toujours exemplaire sur le port des EPI.',
+      status: 'SELECTED',
+      proposedById: manager.id,
+      decidedById: direction.id,
+      decidedAt: day(-1),
+      displayFrom: day(-1),
+      displayUntil: day(30),
+    },
+  });
+  await prisma.employeeNomination.create({
+    data: {
+      organizationId: dz.id,
+      month,
+      fullName: 'Yacine Haddad',
+      jobTitle: 'Technicien qualité',
+      department: 'Laboratoire',
+      reason: 'INNOVATION',
+      details: 'A proposé et mis en place un nouveau contrôle qui réduit de moitié le temps d’attente des analyses.',
+      proposedById: manager.id,
+    },
+  });
+
   console.log('[démo] Terminé. Comptes de démonstration (mot de passe : %s) :', password);
   console.log('        admin@demo.local (Super Admin) · validateur@demo.local (Publisher, El Djazair)');
   console.log('        rh@demo.local (Editor, El Djazair) · editeur.qatar@demo.local (Editor, Qatar – zone Production)');
+  console.log('        manager@demo.local (Manager, El Djazair) · direction@demo.local (Direction, El Djazair)');
 }
 
 main()

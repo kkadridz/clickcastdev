@@ -18,12 +18,18 @@ import {
   LANGUAGE_LABELS,
   LANGUAGES,
   MAX_PERSONS,
+  BODY_MAX,
+  PROFILE_BODY_MAX,
+  WELCOME_LAYOUT_HINTS,
+  WELCOME_LAYOUT_LABELS,
+  WELCOME_LAYOUTS,
   type AnnouncementType,
   type ContentDto,
   type SaveAction,
+  type WelcomeLayout,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
-import { TYPE_ICONS } from '../../slides/parts';
+import { cn, TYPE_ICONS } from '../../slides/parts';
 import { useT } from '../i18n';
 import { ImageUpload } from '../ImageUpload';
 import { PublishActions } from '../PublishActions';
@@ -85,6 +91,14 @@ export function FormPage() {
     setMessage(null);
   };
   const err = (field: string) => errors[field];
+  const profile = form.type === 'NEW_JOINER' && form.layout === 'PROFILE';
+  /** Changement de modèle de « Bienvenue » : une seule personne et un affichage plus long pour le portrait. */
+  const chooseLayout = (layout: WelcomeLayout) =>
+    set(
+      layout === 'PROFILE'
+        ? { layout, persons: form.persons.slice(0, 1).length ? form.persons.slice(0, 1) : [newPerson()], durationSec: Number(form.durationSec) < 25 ? '30' : form.durationSec }
+        : { layout },
+    );
 
   async function save(action: SaveAction) {
     if (!form) return;
@@ -221,6 +235,8 @@ export function FormPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,520px)]">
         {/* ------------------------- Colonne formulaire ------------------------- */}
         <div className="space-y-6">
+          {form.type === 'NEW_JOINER' && <WelcomeLayoutPicker value={form.layout} onChange={chooseLayout} />}
+
           <Card title={t('Contenu')}>
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
@@ -237,12 +253,24 @@ export function FormPage() {
                   </select>
                 </Field>
               </div>
-              <Field label={t('Texte')} error={err('body')} hint={`${form.body.length}/600 – ${t('environ 4 lignes visibles à l’écran')}`}>
-                <textarea dir="auto" rows={4} value={form.body} onChange={(e) => set({ body: e.target.value })} className={inputClass(!!err('body'))} />
-              </Field>
-              <Field label={t('Image (facultative)')} hint={t('Affichée à côté du texte de l’annonce')}>
-                <ImageUpload variant="image" value={form.imageId} onChange={(imageId) => set({ imageId })} />
-              </Field>
+              {profile ? (
+                <Field
+                  label={t('Parcours et présentation')}
+                  error={err('body')}
+                  hint={`${form.body.length}/${PROFILE_BODY_MAX} – ${t('Laissez une ligne vide entre les paragraphes ; entourez un mot de **deux astérisques** pour l’écrire en gras.')}`}
+                >
+                  <textarea dir="auto" rows={12} value={form.body} onChange={(e) => set({ body: e.target.value })} className={inputClass(!!err('body'))} />
+                </Field>
+              ) : (
+                <Field label={t('Texte')} error={err('body')} hint={`${form.body.length}/${BODY_MAX} – ${t('environ 4 lignes visibles à l’écran')}`}>
+                  <textarea dir="auto" rows={4} value={form.body} onChange={(e) => set({ body: e.target.value })} className={inputClass(!!err('body'))} />
+                </Field>
+              )}
+              {!profile && (
+                <Field label={t('Image (facultative)')} hint={t('Affichée à côté du texte de l’annonce')}>
+                  <ImageUpload variant="image" value={form.imageId} onChange={(imageId) => set({ imageId })} />
+                </Field>
+              )}
             </div>
           </Card>
 
@@ -330,6 +358,7 @@ function TypeSpecificFields({
             person={p}
             index={i}
             type={type}
+            compact={type === 'NEW_JOINER' && form.layout === 'PROFILE'}
             errors={errors}
             onChange={(patch) => setPerson(p.key, patch)}
             onRemove={opts.optional || (opts.multiple && form.persons.length > 1) ? () => set({ persons: form.persons.filter((x) => x.key !== p.key) }) : undefined}
@@ -346,7 +375,9 @@ function TypeSpecificFields({
 
   switch (type) {
     case 'NEW_JOINER':
-      return persons(`${t('Nouveaux collaborateurs')} (${form.persons.length}/${MAX_PERSONS})`, { multiple: true });
+      return form.layout === 'PROFILE'
+        ? persons(t('Nouveau collaborateur'), {})
+        : persons(`${t('Nouveaux collaborateurs')} (${form.persons.length}/${MAX_PERSONS})`, { multiple: true });
     case 'PROMOTION':
       return persons(t('Personne promue'), {});
     case 'CONGRATS':
@@ -396,4 +427,56 @@ function TypeSpecificFields({
     default:
       return null;
   }
+}
+
+/** Choix du modèle de l'annonce « Bienvenue ». */
+function WelcomeLayoutPicker({ value, onChange }: { value: WelcomeLayout; onChange: (layout: WelcomeLayout) => void }) {
+  const { t } = useT();
+  return (
+    <Card title={t('Modèle de bienvenue')}>
+      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={t('Modèle de bienvenue')}>
+        {WELCOME_LAYOUTS.map((layout) => (
+          <button
+            key={layout}
+            type="button"
+            role="radio"
+            aria-checked={value === layout}
+            onClick={() => onChange(layout)}
+            className={cn(
+              'flex gap-3 rounded-xl border-2 p-4 text-start transition-colors',
+              value === layout ? 'border-brand bg-brand/5' : 'border-slate-200 hover:border-slate-300',
+            )}
+          >
+            {/* Miniature du modèle */}
+            <span aria-hidden className="flex h-14 w-20 shrink-0 overflow-hidden rounded-md border border-slate-200">
+              {layout === 'STANDARD' ? (
+                <span className="flex flex-1 items-end gap-1 bg-[#16a34a] p-1.5">
+                  <span className="h-6 flex-1 rounded-sm bg-white/90" />
+                  <span className="h-6 flex-1 rounded-sm bg-white/90" />
+                  <span className="h-6 flex-1 rounded-sm bg-white/90" />
+                </span>
+              ) : (
+                <span className="flex flex-1 flex-col gap-1 bg-[#fbf7f0] p-1.5">
+                  <span className="mx-auto h-1 w-10 rounded-full bg-brand" />
+                  <span className="flex flex-1 gap-1">
+                    <span className="w-5 rounded-sm border border-gold bg-slate-300" />
+                    <span className="flex flex-1 flex-col gap-0.5">
+                      <span className="h-0.5 rounded bg-slate-400" />
+                      <span className="h-0.5 rounded bg-slate-400" />
+                      <span className="h-0.5 rounded bg-slate-400" />
+                      <span className="h-0.5 w-2/3 rounded bg-slate-400" />
+                    </span>
+                  </span>
+                </span>
+              )}
+            </span>
+            <span>
+              <span className="block font-semibold text-slate-800">{t(WELCOME_LAYOUT_LABELS[layout])}</span>
+              <span className="mt-0.5 block text-sm text-slate-500">{t(WELCOME_LAYOUT_HINTS[layout])}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
 }

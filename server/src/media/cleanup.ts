@@ -1,6 +1,6 @@
 /**
  * Nettoyage des médias orphelins : un fichier envoyé (image ou vidéo) mais
- * jamais rattaché à une annonce ou une vidéo (formulaire abandonné…) est
+ * jamais rattaché à une annonce, une vidéo, un employé du mois ou un QR code (formulaire abandonné…) est
  * supprimé après 24 h, pour ne pas remplir le disque inutilement.
  * Exécuté au démarrage puis toutes les 6 heures.
  */
@@ -20,6 +20,8 @@ export async function cleanupOrphanMedia() {
       contentVideos: { none: {} },
       personPhotos: { none: {} },
       employeePhotos: { none: {} },
+      nominationPhotos: { none: {} },
+      inspirationQrCodes: { none: {} },
     },
   });
   for (const m of orphans) {

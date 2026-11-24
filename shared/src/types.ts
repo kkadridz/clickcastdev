@@ -7,6 +7,10 @@ import type {
   ContentKind,
   ContentStatus,
   Language,
+  NominationReason,
+  NominationStatus,
+  ProverbSource,
+  WelcomeLayout,
 } from './constants';
 import type { CountryCode } from './occasions';
 import type { GrantDto, TargetMode } from './permissions';
@@ -148,6 +152,8 @@ export interface PlayerContent {
   offFrom: string | null;
   offTo: string | null;
   congratsCategory: CongratsCategory | null;
+  /** Modèle de « Bienvenue » (null pour les autres types). */
+  layout: WelcomeLayout | null;
   persons: PlayerPerson[];
 }
 
@@ -188,6 +194,54 @@ export interface PlayerSnapshot {
   safety: PlayerSafety | null;
   /** Plages d'allumage de l'écran (null = toujours allumé). */
   sleep: SleepRuleDto[] | null;
+  /** Proverbes et idées du jour à intercaler dans la rotation (null = désactivé). */
+  inspiration: PlayerInspiration | null;
+  /** Lauréats « employé du mois » en cours d'affichage. */
+  employeesOfMonth: PlayerEmployeeOfMonth[];
+}
+
+export interface PlayerProverb {
+  id: string;
+  text: string;
+  author: string;
+  language: Language;
+  /** Citation récupérée en ligne : mention « ZenQuotes » obligatoire. */
+  online: boolean;
+}
+
+export interface PlayerIdea {
+  id: string;
+  text: string;
+  employeeName: string;
+  department: string;
+  language: Language;
+}
+
+export interface PlayerInspiration {
+  /** Une diapositive « proverbe / idée » toutes les N diapositives. */
+  everyNContents: number;
+  /** Enchaînement : N proverbes puis M idées (0 = désactivé). */
+  proverbsInRow: number;
+  ideasInRow: number;
+  durationSec: number;
+  proverbs: PlayerProverb[];
+  ideas: PlayerIdea[];
+  /** Adresse e-mail encodée dans le QR code des idées. */
+  ideaEmail: string;
+  /** QR code personnalisé (sinon généré automatiquement à partir de l'adresse). */
+  qrImageUrl: string | null;
+}
+
+export interface PlayerEmployeeOfMonth {
+  id: string;
+  /** AAAA-MM */
+  month: string;
+  fullName: string;
+  jobTitle: string;
+  department: string;
+  photoUrl: string | null;
+  reason: NominationReason;
+  details: string;
 }
 
 /** Réponse à une demande d'appairage (écran neuf). */
@@ -330,6 +384,8 @@ export interface ContentStatsDto {
   suggestions: number;
   /** Écrans hors ligne (supervision). */
   offlineScreens: number;
+  /** Propositions « employé du mois » en attente de décision. */
+  pendingNominations: number;
 }
 
 export interface RoleDto {
@@ -475,4 +531,85 @@ export interface AllowedNetworksDto {
   refused: Array<{ ip: string; at: string; count: number }>;
   /** Adresse IP vue par le serveur pour la personne connectée. */
   yourIp: string | null;
+}
+
+// ---------------------------------------------------------------------
+// Proverbes et idée du jour (back-office)
+// ---------------------------------------------------------------------
+export interface ProverbDto {
+  id: string;
+  text: string;
+  author: string;
+  language: Language;
+  source: ProverbSource;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface ProverbListDto {
+  items: ProverbDto[];
+  /** Nombre total correspondant à la recherche (la liste est limitée). */
+  total: number;
+  /** Proverbes actifs de l'entité (tous). */
+  activeCount: number;
+}
+
+export interface DailyIdeaDto {
+  id: string;
+  text: string;
+  employeeName: string;
+  department: string;
+  language: Language;
+  active: boolean;
+  startAt: string | null;
+  endAt: string | null;
+  createdAt: string;
+}
+
+export interface InspirationSettingsDto {
+  proverbsEnabled: boolean;
+  ideasEnabled: boolean;
+  proverbsInRow: number;
+  ideasInRow: number;
+  everyNContents: number;
+  durationSec: number;
+  ideaEmail: string;
+  qrImageId: string | null;
+  qrImageUrl: string | null;
+  onlineSyncEnabled: boolean;
+  lastOnlineSyncAt: string | null;
+}
+
+/** Résultat d'un import (Excel, bibliothèque, en ligne). */
+export interface ProverbImportResult {
+  added: number;
+  /** Déjà présents (même texte) */
+  duplicates: number;
+  /** Lignes ignorées (texte vide, langue inconnue…) */
+  invalid: number;
+}
+
+// ---------------------------------------------------------------------
+// Employé du mois (back-office)
+// ---------------------------------------------------------------------
+export interface NominationDto {
+  id: string;
+  month: string;
+  fullName: string;
+  jobTitle: string;
+  department: string;
+  photoId: string | null;
+  photoUrl: string | null;
+  reason: NominationReason;
+  details: string;
+  status: NominationStatus;
+  proposedBy: { id: string; name: string };
+  createdAt: string;
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  decisionNote: string;
+  displayFrom: string | null;
+  displayUntil: string | null;
+  /** Actions permises à l'utilisateur connecté. */
+  can: { edit: boolean; delete: boolean; decide: boolean };
 }

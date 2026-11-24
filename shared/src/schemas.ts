@@ -3,7 +3,17 @@
  * serveur appliquent exactement les mêmes contrôles.
  */
 import { z } from 'zod';
-import { ALERT_LEVELS, ALERT_SOUNDS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+import {
+  ALERT_LEVELS,
+  ALERT_SOUNDS,
+  ANNOUNCEMENT_TYPES,
+  BODY_MAX,
+  CONGRATS_CATEGORIES,
+  LANGUAGES,
+  NOMINATION_REASONS,
+  PROFILE_BODY_MAX,
+  WELCOME_LAYOUTS,
+} from './constants';
 import { COUNTRY_CODES, SUGGESTION_MONTHS_MAX, SUGGESTION_MONTHS_MIN } from './occasions';
 import { TARGET_MODES } from './permissions';
 
@@ -75,7 +85,10 @@ export const announcementInputSchema = z
     type: z.enum(ANNOUNCEMENT_TYPES, { message: 'Type d’annonce invalide' }),
     language: z.enum(LANGUAGES),
     title: z.string().trim().min(1, 'Titre obligatoire').max(120, '120 caractères maximum'),
-    body: z.string().trim().max(600, '600 caractères maximum').default(''),
+    // 600 caractères, ou 1800 pour le modèle « portrait et parcours » (vérifié plus bas).
+    body: z.string().trim().max(PROFILE_BODY_MAX, `${PROFILE_BODY_MAX} caractères maximum`).default(''),
+    /** Modèle de « Bienvenue » (ignoré pour les autres types). */
+    layout: z.enum(WELCOME_LAYOUTS).nullish().transform((v) => v ?? null),
     imageId: optionalId,
     startAt: isoDate,
     endAt: optionalDate,
@@ -95,10 +108,13 @@ export const announcementInputSchema = z
     checkTargeting(v, ctx);
 
     if (v.endAt && v.endAt <= v.startAt) issue('endAt', 'La fin doit être après le début');
+    const profile = v.type === 'NEW_JOINER' && v.layout === 'PROFILE';
+    if (!profile && v.body.length > BODY_MAX) issue('body', `${BODY_MAX} caractères maximum`);
 
     switch (v.type) {
       case 'NEW_JOINER':
         if (v.persons.length === 0) issue('persons', 'Ajoutez au moins une personne');
+        if (v.layout === 'PROFILE' && v.persons.length > 1) issue('persons', 'Une seule personne pour le modèle « Portrait et parcours »');
         break;
       case 'PROMOTION':
         if (v.persons.length !== 1) issue('persons', 'Indiquez la personne promue');
@@ -370,3 +386,72 @@ export const suggestionDecisionSchema = z.object({
   status: z.enum(['USED', 'DISMISSED']).nullable(),
   contentId: z.string().max(40).nullish().transform((v) => v ?? null),
 });
+
+// ---------------------------------------------------------------------
+// Proverbes et idée du jour
+// ---------------------------------------------------------------------
+export const proverbSchema = z.object({
+  text: z.string().trim().min(1, 'Texte obligatoire').max(300, '300 caractères maximum'),
+  author: z.string().trim().max(80, '80 caractères maximum').default(''),
+  language: z.enum(LANGUAGES),
+  active: z.boolean().default(true),
+});
+export type ProverbInput = z.input<typeof proverbSchema>;
+
+export const dailyIdeaSchema = z
+  .object({
+    text: z.string().trim().min(1, 'Texte obligatoire').max(300, '300 caractères maximum'),
+    employeeName: z.string().trim().max(80, '80 caractères maximum').default(''),
+    department: z.string().trim().max(80, '80 caractères maximum').default(''),
+    language: z.enum(LANGUAGES),
+    active: z.boolean().default(true),
+    startAt: optionalDate,
+    endAt: optionalDate,
+  })
+  .superRefine((v, ctx) => {
+    if (v.startAt && v.endAt && v.endAt <= v.startAt) ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'La fin doit être après le début' });
+  });
+export type DailyIdeaInput = z.input<typeof dailyIdeaSchema>;
+
+export const inspirationSettingsSchema = z.object({
+  proverbsEnabled: z.boolean(),
+  ideasEnabled: z.boolean(),
+  proverbsInRow: z.number().int().min(1, '1 minimum').max(5, '5 maximum'),
+  ideasInRow: z.number().int().min(1, '1 minimum').max(5, '5 maximum'),
+  everyNContents: z.number().int().min(1, '1 minimum').max(10, '10 maximum'),
+  durationSec: z.number().int().min(5, '5 secondes minimum').max(60, '60 secondes maximum'),
+  ideaEmail: z.email({ message: 'Adresse e-mail invalide' }).max(120),
+  qrImageId: optionalId,
+  onlineSyncEnabled: z.boolean(),
+});
+export type InspirationSettingsInput = z.input<typeof inspirationSettingsSchema>;
+
+// ---------------------------------------------------------------------
+// Employé du mois
+// ---------------------------------------------------------------------
+const monthText = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mois invalide');
+
+export const nominationSchema = z.object({
+  month: monthText,
+  fullName: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
+  jobTitle: z.string().trim().max(80, '80 caractères maximum').default(''),
+  department: z.string().trim().max(80, '80 caractères maximum').default(''),
+  photoId: optionalId,
+  reason: z.enum(NOMINATION_REASONS, { message: 'Choisissez un motif' }),
+  details: z.string().trim().min(10, 'Expliquez pourquoi (10 caractères minimum)').max(800, '800 caractères maximum'),
+});
+export type NominationInput = z.input<typeof nominationSchema>;
+
+export const nominationDecisionSchema = z
+  .object({
+    status: z.enum(['PROPOSED', 'SELECTED', 'NOT_SELECTED']),
+    note: z.string().trim().max(300, '300 caractères maximum').default(''),
+    displayFrom: optionalDate,
+    displayUntil: optionalDate,
+  })
+  .superRefine((v, ctx) => {
+    if (v.status === 'SELECTED' && (!v.displayFrom || !v.displayUntil))
+      ctx.addIssue({ code: 'custom', path: ['displayUntil'], message: 'Indiquez la période d’affichage du lauréat' });
+    if (v.displayFrom && v.displayUntil && v.displayUntil <= v.displayFrom)
+      ctx.addIssue({ code: 'custom', path: ['displayUntil'], message: 'La fin doit être après le début' });
+  });

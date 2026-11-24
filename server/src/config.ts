@@ -34,6 +34,8 @@ const schema = z.object({
   CALENDAR_SYNC_HOUR: z.coerce.number().int().min(0).max(23).default(6),
   CALENDAR_HIJRI_API_URL: z.url().default('https://api.aladhan.com/v1'),
   CALENDAR_HOLIDAYS_API_URL: z.url().default('https://date.nager.at/api/v3'),
+  // Proverbes : citations en ligne (en anglais), synchronisées si l'entité l'a activé
+  PROVERBS_ONLINE_API_URL: z.url().default('https://zenquotes.io/api'),
 });
 
 const parsed = schema.safeParse(process.env);

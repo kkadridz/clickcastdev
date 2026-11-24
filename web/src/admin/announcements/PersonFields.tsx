@@ -16,7 +16,10 @@ export function PersonFields({
   errors,
   onChange,
   onRemove,
+  compact = false,
 }: {
+  /** Modèle « Portrait et parcours » : ni date d'arrivée ni petit message (le parcours suffit). */
+  compact?: boolean;
   person: PersonForm;
   index: number;
   type: AnnouncementType;
@@ -35,7 +38,8 @@ export function PersonFields({
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
       <div className="mb-3 flex items-center justify-between">
-        <ImageUpload variant="photo" value={person.photoId} onChange={(photoId) => onChange({ photoId })} />
+        {/* Portrait et parcours : photo entière (proportions d'origine) ; sinon recadrée en carré pour les vignettes rondes. */}
+        <ImageUpload variant={compact ? 'image' : 'photo'} value={person.photoId} onChange={(photoId) => onChange({ photoId })} />
         {onRemove && (
           <button type="button" onClick={onRemove} className="rounded-md p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={t('Retirer cette personne')}>
             <Trash2 className="size-4" />
@@ -47,12 +51,12 @@ export function PersonFields({
         {text('jobTitle', type === 'PROMOTION' ? t('Ancien poste') : t('Poste'), { placeholder: t('Ex. Technicienne qualité') })}
         {type === 'PROMOTION' && text('newJobTitle', t('Nouveau poste'), { required: true, placeholder: t('Ex. Responsable de production') })}
         {text('department', t('Service'), { placeholder: t('Ex. Production') })}
-        {type === 'NEW_JOINER' && (
+        {type === 'NEW_JOINER' && !compact && (
           <Field label={t('Date d’arrivée')} error={err('arrivalDate')}>
             <input type="date" value={person.arrivalDate} onChange={(e) => onChange({ arrivalDate: e.target.value })} className={inputClass(!!err('arrivalDate'))} />
           </Field>
         )}
-        {type !== 'CONGRATS' && text('message', t('Petit message'), { placeholder: t('Ex. Ravie de rejoindre l’équipe !'), hint: t('160 caractères maximum') })}
+        {type !== 'CONGRATS' && !compact && text('message', t('Petit message'), { placeholder: t('Ex. Ravie de rejoindre l’équipe !'), hint: t('160 caractères maximum') })}
       </div>
     </div>
   );

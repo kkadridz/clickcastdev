@@ -10,6 +10,7 @@ import { recoverInterruptedVideos } from './media/videos';
 import { ensureSystemRoles } from './modules/access/access';
 import { scheduleScreenCleanup } from './modules/screens/routes';
 import { scheduleCalendarSync } from './modules/suggestions/calendarSync';
+import { scheduleProverbSync } from './modules/inspiration/routes';
 import { setupRealtime } from './realtime';
 
 // Rôles système (Super Admin, Admin, Publisher…) : créés ou complétés si besoin.
@@ -22,6 +23,8 @@ scheduleMediaCleanup();
 scheduleScreenCleanup();
 // Suggestions de contenu : vérification du calendrier en ligne chaque matin.
 scheduleCalendarSync();
+// Proverbes : citations en ligne chaque matin (entités qui l'ont activé).
+scheduleProverbSync();
 
 const app = createApp();
 const httpServer = createServer(app);

@@ -57,6 +57,10 @@ model Organization {
   assignments    RoleAssignment[]
   occasions      CustomOccasion[]
   occasionDecisions OccasionDecision[]
+  proverbs       Proverb[]
+  dailyIdeas     DailyIdea[]
+  inspirationSettings InspirationSettings?
+  nominations    EmployeeNomination[]
   auditLogs      AuditLog[]
 }
 
@@ -88,6 +92,8 @@ model User {
   alertsCreated     EmergencyAlert[] @relation("AlertCreatedBy")
   alertsActivated   EmergencyAlert[] @relation("AlertActivatedBy")
   alertsCleared     EmergencyAlert[] @relation("AlertClearedBy")
+  nominationsProposed EmployeeNomination[] @relation("NominationProposedBy")
+  nominationsDecided  EmployeeNomination[] @relation("NominationDecidedBy")
 }
 
 /// Rôle : un ensemble de privilèges (voir shared/src/permissions.ts).
@@ -219,6 +225,8 @@ model Content {
   offFrom          DateTime?
   offTo            DateTime?
   congratsCategory String?
+  /// Modèle de « Bienvenue » : STANDARD (cartes) | PROFILE (portrait et parcours)
+  layout           String?
 
   persons       ContentPerson[]
   zones         ContentZone[]
@@ -337,6 +345,8 @@ model MediaFile {
   contentVideos  Content[]       @relation("ContentVideo")
   personPhotos   ContentPerson[] @relation("PersonPhoto")
   employeePhotos Employee[]      @relation("EmployeePhoto")
+  nominationPhotos EmployeeNomination[] @relation("NominationPhoto")
+  inspirationQrCodes InspirationSettings[] @relation("InspirationQr")
 }
 
 // ---------------------------------------------------------------------
@@ -581,4 +591,109 @@ model AllowedScreenNetwork {
   label       String   @default("")
   createdById String?
   createdAt   DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Proverbes et idée du jour (par entité)
+// ---------------------------------------------------------------------
+
+/// Proverbe ou citation affiché sur les écrans.
+model Proverb {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  /// Qui a dit ce proverbe (ou « Proverbe arabe »…)
+  author         String       @default("")
+  language       String       @default("fr")
+  /// LIBRARY (bibliothèque intégrée) | EXCEL | ONLINE (ZenQuotes) | MANUAL
+  source         String       @default("MANUAL")
+  active         Boolean      @default(true)
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, text])
+  @@index([organizationId, active])
+}
+
+/// Idée du jour retenue par les RH (reçue par e-mail via le QR code).
+model DailyIdea {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  employeeName   String       @default("")
+  department     String       @default("")
+  language       String       @default("fr")
+  active         Boolean      @default(true)
+  /// Période d'affichage (facultative)
+  startAt        DateTime?
+  endAt          DateTime?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, active])
+}
+
+/// Réglages proverbes / idées de l'entité : enchaînement, QR code, synchronisation.
+model InspirationSettings {
+  organizationId    String       @id
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  proverbsEnabled   Boolean      @default(true)
+  ideasEnabled      Boolean      @default(true)
+  /// Enchaînement : N proverbes puis M idées
+  proverbsInRow     Int          @default(3)
+  ideasInRow        Int          @default(1)
+  /// Une diapositive « proverbe / idée » toutes les N diapositives de la rotation
+  everyNContents    Int          @default(3)
+  durationSec       Int          @default(12)
+  /// Adresse à laquelle les employés envoient leurs idées (contenu du QR code)
+  ideaEmail         String       @default("idea@baladna-algeria.com")
+  /// QR code personnalisé (image envoyée) ; sinon généré automatiquement
+  qrImageId         String?
+  qrImage           MediaFile?   @relation("InspirationQr", fields: [qrImageId], references: [id], onDelete: SetNull)
+  /// Synchronisation quotidienne des citations en ligne (ZenQuotes, en anglais)
+  onlineSyncEnabled Boolean      @default(false)
+  lastOnlineSyncAt  DateTime?
+  updatedAt         DateTime     @updatedAt
+}
+
+// ---------------------------------------------------------------------
+// Employé du mois (par entité)
+// ---------------------------------------------------------------------
+
+/// Proposition d'un manager ; la Direction / les RH choisissent les lauréats.
+model EmployeeNomination {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Mois récompensé (AAAA-MM)
+  month          String
+  fullName       String
+  jobTitle       String       @default("")
+  department     String       @default("")
+  photoId        String?
+  photo          MediaFile?   @relation("NominationPhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  /// Motif (SAFETY, QUALITY, TEAMWORK…)
+  reason         String
+  /// Pourquoi : explication du manager
+  details        String
+  /// PROPOSED | SELECTED | NOT_SELECTED
+  status         String       @default("PROPOSED")
+  proposedById   String
+  proposedBy     User         @relation("NominationProposedBy", fields: [proposedById], references: [id])
+  decidedById    String?
+  decidedBy      User?        @relation("NominationDecidedBy", fields: [decidedById], references: [id])
+  decidedAt      DateTime?
+  decisionNote   String       @default("")
+  /// Affichage sur les écrans (lauréat)
+  displayFrom    DateTime?
+  displayUntil   DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, month])
+  @@index([organizationId, status])
 }

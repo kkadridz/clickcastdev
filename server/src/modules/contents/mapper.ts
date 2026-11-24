@@ -12,6 +12,7 @@ import type {
   Language,
   Permission,
   PlayerContent,
+  WelcomeLayout,
 } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { targetOf } from '../access/targeting';
@@ -56,6 +57,7 @@ export function toPlayerContent(c: ContentWithPersons): PlayerContent {
     offFrom: iso(c.offFrom),
     offTo: iso(c.offTo),
     congratsCategory: c.congratsCategory as CongratsCategory | null,
+    layout: c.type === 'NEW_JOINER' ? ((c.layout === 'PROFILE' ? 'PROFILE' : 'STANDARD') as WelcomeLayout) : null,
     persons: c.persons.map((p) => ({
       id: p.id,
       fullName: p.fullName,

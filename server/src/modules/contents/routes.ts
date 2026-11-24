@@ -39,6 +39,7 @@ import {
 import { pendingAlertsCount } from '../alerts/routes';
 import { newSuggestionsCount } from '../suggestions/routes';
 import { offlineScreensCount } from '../screens/routes';
+import { pendingNominationsCount } from '../nominations/routes';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
 import { storage } from '../../storage';
@@ -90,6 +91,7 @@ async function contentFields(p: Parsed) {
       offFrom: null,
       offTo: null,
       congratsCategory: null,
+      layout: null,
     };
   }
   const d = p.data;
@@ -110,6 +112,7 @@ async function contentFields(p: Parsed) {
     offFrom: d.type === 'DAY_OFF' ? toDate(d.offFrom) : null,
     offTo: d.type === 'DAY_OFF' ? toDate(d.offTo ?? d.offFrom) : null,
     congratsCategory: d.type === 'CONGRATS' ? d.congratsCategory : null,
+    layout: d.type === 'NEW_JOINER' ? (d.layout ?? 'STANDARD') : null,
   };
 }
 
@@ -227,6 +230,7 @@ contentsRouter.get('/stats', async (req, res) => {
     pendingAlerts: await pendingAlertsCount(req),
     suggestions: await newSuggestionsCount(req),
     offlineScreens: await offlineScreensCount(req),
+    pendingNominations: await pendingNominationsCount(req),
   };
   res.json(body);
 });

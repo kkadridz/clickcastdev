@@ -7,7 +7,7 @@
  *  - aperçu back-office → /player/?org=<entité>&preview=all ou ?preview=<zone>[&pending=1]
  *    (contenu d'une zone, avec la session RH, sans appairage).
  *
- * Paramètre de test : /player/?type=EVENT (ou VIDEO) n'affiche que ce type.
+ * Paramètre de test : /player/?type=EVENT (ou VIDEO, INSPIRATION, EMPLOYEE) n'affiche que ce type.
  *
  * Mise en veille : hors des plages d'allumage du planning de l'écran, écran
  * noir (rien n'est lu). L'heure prise en compte est celle du mini PC.
@@ -21,6 +21,7 @@ import { useAlertSound } from './useAlertSound';
 import { IdleScreen } from './IdleScreen';
 import { BlockedScreen, PairingScreen } from './PairingScreen';
 import { Rotation } from './Rotation';
+import { buildRotation, InspirationProvider } from './specialItems';
 import { useScreenSession } from './session';
 import { Stage, STAGE_HEIGHT } from './Stage';
 import { Ticker, TICKER_HEIGHT } from './Ticker';
@@ -28,9 +29,11 @@ import { isActive, useNow } from './useNow';
 import { reportSleeping, usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
 
 const params = new URLSearchParams(window.location.search);
-const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | null;
+const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | 'INSPIRATION' | 'EMPLOYEE' | null;
 const onlyType =
-  typeFilter && (typeFilter === 'VIDEO' || ANNOUNCEMENT_TYPES.includes(typeFilter)) ? typeFilter : null;
+  typeFilter && (['VIDEO', 'INSPIRATION', 'EMPLOYEE'].includes(typeFilter) || ANNOUNCEMENT_TYPES.includes(typeFilter as AnnouncementType))
+    ? typeFilter
+    : null;
 const preview = params.get('preview');
 const previewQuery = preview
   ? new URLSearchParams({ zone: preview, org: params.get('org') ?? '', pending: params.get('pending') ?? '0' }).toString()
@@ -80,13 +83,21 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
   // Recalcul chaque minute de ce qui doit être affiché (dates de début/fin).
   const now = useNow(60_000);
 
-  const items = useMemo(
-    () =>
-      (snapshot?.contents ?? [])
-        .filter((c) => !onlyType || (onlyType === 'VIDEO' ? c.kind === 'VIDEO' : c.type === onlyType))
-        .filter((c) => isActive(now, c.startAt, c.endAt)),
-    [snapshot, now],
-  );
+  // Rotation : annonces et vidéos actives, employés du mois, et proverbes / idées intercalés.
+  const items = useMemo(() => {
+    const contents =
+      onlyType === 'INSPIRATION' || onlyType === 'EMPLOYEE'
+        ? []
+        : (snapshot?.contents ?? [])
+            .filter((c) => !onlyType || (onlyType === 'VIDEO' ? c.kind === 'VIDEO' : c.type === onlyType))
+            .filter((c) => isActive(now, c.startAt, c.endAt));
+    const showSpecial = (kind: 'INSPIRATION' | 'EMPLOYEE') => !onlyType || onlyType === kind;
+    return buildRotation(
+      contents,
+      showSpecial('EMPLOYEE') ? (snapshot?.employeesOfMonth ?? []) : [],
+      showSpecial('INSPIRATION') ? (snapshot?.inspiration ?? null) : null,
+    );
+  }, [snapshot, now]);
   const ticker = useMemo(
     () => (snapshot?.ticker ?? []).filter((m) => isActive(now, m.startAt, m.endAt)),
     [snapshot, now],
@@ -109,7 +120,9 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
       <div className="flex h-full flex-col">
         <Header online={online} safety={snapshot?.safety ?? null} />
         <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - TICKER_HEIGHT }}>
-          <Rotation items={items} now={now} />
+          <InspirationProvider data={snapshot?.inspiration ?? null}>
+            <Rotation items={items} now={now} />
+          </InspirationProvider>
         </main>
         <Ticker messages={ticker} />
       </div>

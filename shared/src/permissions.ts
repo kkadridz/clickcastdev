@@ -51,6 +51,19 @@ export const PERMISSION_GROUPS = [
     permissions: [{ key: 'content.group', label: 'Diffuser un contenu sur plusieurs entités' }],
   },
   {
+    key: 'inspiration',
+    label: 'Proverbes et idée du jour',
+    permissions: [{ key: 'inspiration.manage', label: 'Gérer les proverbes, les idées du jour et leur enchaînement' }],
+  },
+  {
+    key: 'employeeOfMonth',
+    label: 'Employé du mois',
+    permissions: [
+      { key: 'employeeOfMonth.propose', label: 'Proposer un employé (avec motif)' },
+      { key: 'employeeOfMonth.decide', label: 'Voir toutes les propositions et choisir les lauréats' },
+    ],
+  },
+  {
     key: 'alerts',
     label: 'Alerte urgente',
     permissions: [
@@ -93,7 +106,7 @@ export const GLOBAL_ONLY_PERMISSIONS: Permission[] = ['organizations.manage', 'c
 // ---------------------------------------------------------------------
 // Rôles système (créés automatiquement ; privilèges modifiables sauf Super Admin)
 // ---------------------------------------------------------------------
-export const SYSTEM_ROLE_KEYS = ['SUPER_ADMIN', 'ADMIN', 'PUBLISHER', 'EDITOR', 'VIEWER', 'DEVICE_MANAGER'] as const;
+export const SYSTEM_ROLE_KEYS = ['SUPER_ADMIN', 'ADMIN', 'PUBLISHER', 'EDITOR', 'VIEWER', 'DEVICE_MANAGER', 'MANAGER', 'DIRECTION'] as const;
 export type SystemRoleKey = (typeof SYSTEM_ROLE_KEYS)[number];
 
 const VIEW: Permission[] = ['announcements.view', 'videos.view', 'ticker.view', 'screens.view', 'safety.view'];
@@ -114,19 +127,24 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
   PUBLISHER: {
     name: 'Publisher',
     label: 'Publieur',
-    description: 'Valide ou refuse les contenus et les alertes, publie directement, gère bandeau, alertes et compteur sécurité',
+    description: 'Valide ou refuse les contenus et les alertes, publie directement, gère bandeau, alertes, compteur sécurité, proverbes ; choisit l’employé du mois',
     permissions: [
       ...VIEW,
       'announcements.edit', 'announcements.delete', 'announcements.approve', 'announcements.publish',
       'videos.edit', 'videos.delete', 'videos.approve', 'videos.publish',
       'ticker.manage', 'alerts.trigger', 'alerts.approve', 'alerts.clear', 'safety.manage', 'audit.view',
+      'inspiration.manage', 'employeeOfMonth.decide',
     ],
   },
   EDITOR: {
     name: 'Editor',
     label: 'Éditeur',
-    description: 'Crée annonces, vidéos et alertes et les soumet à validation ; gère le bandeau',
-    permissions: [...VIEW, 'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear'],
+    description: 'Crée annonces, vidéos et alertes et les soumet à validation ; gère le bandeau, les proverbes et les idées du jour',
+    permissions: [
+      ...VIEW,
+      'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear',
+      'inspiration.manage',
+    ],
   },
   VIEWER: {
     name: 'Viewer',
@@ -139,6 +157,18 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
     label: 'Gestionnaire d’écrans',
     description: 'Écrans, zones et mise en veille, sans modifier les contenus',
     permissions: [...VIEW, 'screens.manage', 'zones.manage', 'schedules.manage'],
+  },
+  MANAGER: {
+    name: 'Manager',
+    label: 'Manager',
+    description: 'Propose des employés du mois, avec motif',
+    permissions: ['employeeOfMonth.propose'],
+  },
+  DIRECTION: {
+    name: 'Direction',
+    label: 'Direction',
+    description: 'Choisit l’employé du mois parmi les propositions des managers',
+    permissions: [...VIEW, 'employeeOfMonth.propose', 'employeeOfMonth.decide'],
   },
 };
 

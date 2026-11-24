@@ -42,6 +42,8 @@ de groupe diffusé dans les deux entités, des messages pour le bandeau et 4 com
 | validateur@demo.local | Publisher – Baladna El Djazair | `Baladna@2026` |
 | rh@demo.local | Editor – Baladna El Djazair | `Baladna@2026` |
 | editeur.qatar@demo.local | Editor – Baladna Qatar, zone Production seulement | `Baladna@2026` |
+| manager@demo.local | Manager – Baladna El Djazair (propose l'employé du mois) | `Baladna@2026` |
+| direction@demo.local | Direction – Baladna El Djazair (choisit l'employé du mois) | `Baladna@2026` |
 
 Pour tout effacer et recréer la démo : `npm run db:reset` (⚠️ supprime toutes les données).
 
@@ -73,6 +75,19 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   officiel absent du calendrier intégré est proposé lui aussi. Sans Internet, le calendrier intégré
   continue de fonctionner. Sources et horaire réglables dans le fichier `.env`
   (`CALENDAR_SYNC_ENABLED`, `CALENDAR_SYNC_HOUR`, `CALENDAR_HIJRI_API_URL`, `CALENDAR_HOLIDAYS_API_URL`).
+- **Proverbes et idée du jour** (*Proverbes et idées*, par entité) : des diapositives « proverbe »
+  et « idée du jour » s'intercalent entre les annonces. **Enchaînement** réglable : N proverbes puis
+  M idées (3+1, 2+1, 1+2…), proverbes seuls, idées seules ou désactivé, une diapositive toutes les
+  N annonces. **Proverbes** : saisie, **import Excel** via un canevas téléchargeable (proverbe, qui
+  l'a dit, langue ; doublons ignorés), bibliothèque intégrée (fr / ar / en) et citations en ligne
+  (ZenQuotes, en anglais, mention affichée ; synchronisation chaque matin si activée).
+  **Idées du jour** : un QR code ouvre un e-mail vers `idea@baladna-algeria.com` (adresse
+  modifiable) ; il est généré automatiquement (téléchargeable en PNG pour une affiche) ou remplacé
+  par votre propre image. Les RH saisissent les idées retenues, qui s'affichent avec le QR code.
+- **Employé du mois** (par entité) : les managers proposent un employé (photo, poste, service,
+  motif et « pourquoi ») ; la Direction et les RH voient toutes les propositions, désignent le ou
+  les lauréats et choisissent la période d'affichage sur les écrans. Un manager ne voit que ses
+  propositions et leur état. Pastille du menu : propositions en attente de décision.
 - **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
   dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
 - **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
@@ -134,10 +149,12 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 |---|---|
 | **Super Admin** | tout, sur toutes les entités (verrouillé) |
 | **Admin** | tout dans son entité (sauf entités et messages de groupe) |
-| **Publisher** | valider / refuser (contenus et alertes), publier, bandeau, alertes, compteur sécurité, historique |
-| **Editor** | créer annonces, vidéos et alertes (soumises à validation), bandeau |
+| **Publisher** | valider / refuser (contenus et alertes), publier, bandeau, alertes, compteur sécurité, proverbes et idées, choisir l'employé du mois, historique |
+| **Editor** | créer annonces, vidéos et alertes (soumises à validation), bandeau, proverbes et idées |
 | **Device Manager** | écrans, zones, mise en veille (sans toucher aux contenus) |
 | **Viewer** | consultation seule |
+| **Manager** | proposer un employé du mois (avec motif) |
+| **Direction** | voir toutes les propositions et choisir l'employé du mois |
 
 Les privilèges des rôles système (sauf Super Admin) sont modifiables, et on peut créer ses propres
 rôles (bouton « Dupliquer » pour partir d'un rôle existant).

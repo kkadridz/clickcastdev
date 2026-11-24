@@ -12,14 +12,83 @@
  *  - messages de groupe visant E (quelle que soit l'entité qui les a créés).
  * Un écran sans zone ne reçoit pas les contenus ciblés « certaines zones ».
  */
-import type { Language, PlayerAlert, PlayerSnapshot } from '@baladna/shared';
+import {
+  LANGUAGES,
+  NOMINATION_REASONS,
+  type Language,
+  type NominationReason,
+  type PlayerAlert,
+  type PlayerEmployeeOfMonth,
+  type PlayerInspiration,
+  type PlayerSnapshot,
+} from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { toPlayerAlert } from '../alerts/routes';
-import { toPlayerContent } from '../contents/mapper';
+import { mediaUrl, toPlayerContent } from '../contents/mapper';
 import { getSafety } from '../safety/routes';
 
 const LOOKAHEAD_DAYS = 7;
+/** Proverbes envoyés à chaque écran (tirés au hasard parmi les actifs). */
+const PROVERBS_PER_SNAPSHOT = 80;
+
+const asLanguage = (v: string): Language => (LANGUAGES.includes(v as Language) ? (v as Language) : 'fr');
+
+/** Proverbes et idées du jour de l'entité, selon ses réglages (null si rien à afficher). */
+async function inspirationFor(orgId: string, now: Date): Promise<PlayerInspiration | null> {
+  const s = await prisma.inspirationSettings.findUnique({ where: { organizationId: orgId } });
+  if (!s || (!s.proverbsEnabled && !s.ideasEnabled)) return null;
+  const [proverbIds, ideas] = await Promise.all([
+    s.proverbsEnabled ? prisma.proverb.findMany({ where: { organizationId: orgId, active: true }, select: { id: true } }) : Promise.resolve([]),
+    s.ideasEnabled
+      ? prisma.dailyIdea.findMany({
+          where: {
+            organizationId: orgId,
+            active: true,
+            AND: [{ OR: [{ startAt: null }, { startAt: { lte: now } }] }, { OR: [{ endAt: null }, { endAt: { gte: now } }] }],
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      : Promise.resolve([]),
+  ]);
+  // Tirage au hasard : chaque écran voit des proverbes variés.
+  const picked = proverbIds
+    .map((p) => p.id)
+    .sort(() => Math.random() - 0.5)
+    .slice(0, PROVERBS_PER_SNAPSHOT);
+  const proverbs = picked.length ? await prisma.proverb.findMany({ where: { id: { in: picked } } }) : [];
+  if (proverbs.length === 0 && ideas.length === 0) return null;
+  return {
+    everyNContents: s.everyNContents,
+    proverbsInRow: s.proverbsEnabled ? s.proverbsInRow : 0,
+    ideasInRow: s.ideasEnabled ? s.ideasInRow : 0,
+    durationSec: s.durationSec,
+    proverbs: proverbs
+      .sort(() => Math.random() - 0.5)
+      .map((p) => ({ id: p.id, text: p.text, author: p.author, language: asLanguage(p.language), online: p.source === 'ONLINE' })),
+    ideas: ideas.map((i) => ({ id: i.id, text: i.text, employeeName: i.employeeName, department: i.department, language: asLanguage(i.language) })),
+    ideaEmail: s.ideaEmail,
+    qrImageUrl: mediaUrl(s.qrImageId),
+  };
+}
+
+/** Lauréats « employé du mois » à afficher en ce moment. */
+async function employeesOfMonthFor(orgId: string, now: Date): Promise<PlayerEmployeeOfMonth[]> {
+  const rows = await prisma.employeeNomination.findMany({
+    where: { organizationId: orgId, status: 'SELECTED', displayFrom: { lte: now }, displayUntil: { gte: now } },
+    orderBy: [{ month: 'desc' }, { decidedAt: 'asc' }],
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    month: r.month,
+    fullName: r.fullName,
+    jobTitle: r.jobTitle,
+    department: r.department,
+    photoUrl: mediaUrl(r.photoId),
+    reason: (NOMINATION_REASONS.includes(r.reason as NominationReason) ? r.reason : 'OTHER') as NominationReason,
+    details: r.details,
+  }));
+}
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 export interface SnapshotOptions {
@@ -102,8 +171,12 @@ export async function buildSnapshot({ organizationId, zoneId, includePending = f
       : Promise.resolve(null),
   ]);
 
+  const [inspiration, employeesOfMonth] = await Promise.all([inspirationFor(organizationId, now), employeesOfMonthFor(organizationId, now)]);
+
   return {
     generatedAt: now.toISOString(),
+    inspiration,
+    employeesOfMonth,
     contents: contents.map(toPlayerContent),
     ticker: ticker
       .sort((a, b) => Number(a.organizationId !== organizationId) - Number(b.organizationId !== organizationId))

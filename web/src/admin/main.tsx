@@ -14,6 +14,8 @@ import { AlertPage } from './alerts/AlertPage';
 import { FormPage } from './announcements/FormPage';
 import { SuggestionsPage } from './suggestions/SuggestionsPage';
 import { SupervisionPage } from './screens/SupervisionPage';
+import { InspirationPage } from './inspiration/InspirationPage';
+import { NominationsPage } from './nominations/NominationsPage';
 import { ListPage } from './announcements/ListPage';
 import { AuditPage } from './audit/AuditPage';
 import { AuthProvider, useAccess, useAuth } from './auth';
@@ -47,7 +49,13 @@ function RequireGlobal({ perm, children }: { perm: Permission; children: ReactNo
 function AppRoutes() {
   const { org, can } = useOrg();
   // Première page : la plus utile selon les droits.
-  const home = can('announcements.view') ? '/annonces' : can('screens.view') ? '/ecrans' : '/compte';
+  const home = can('announcements.view')
+    ? '/annonces'
+    : can('screens.view')
+      ? '/ecrans'
+      : can('employeeOfMonth.propose') || can('employeeOfMonth.decide')
+        ? '/employe-du-mois'
+        : '/compte';
   return (
     // Changer d'entité recrée les pages : elles rechargent les données de la nouvelle entité.
     <Routes key={org.id}>
@@ -61,6 +69,8 @@ function AppRoutes() {
         <Route path="videos" element={<RequirePerm perms={['videos.view']}><VideosPage /></RequirePerm>} />
         <Route path="videos/nouvelle" element={<RequirePerm perms={['videos.edit', 'videos.publish']}><VideoFormPage key="new" /></RequirePerm>} />
         <Route path="videos/:id" element={<RequirePerm perms={['videos.view']}><VideoFormPage /></RequirePerm>} />
+        <Route path="proverbes-idees" element={<RequirePerm perms={['inspiration.manage']}><InspirationPage /></RequirePerm>} />
+        <Route path="employe-du-mois" element={<RequirePerm perms={['employeeOfMonth.propose', 'employeeOfMonth.decide']}><NominationsPage /></RequirePerm>} />
         <Route path="supervision" element={<RequirePerm perms={['screens.view', 'screens.manage']}><SupervisionPage /></RequirePerm>} />
         <Route path="ecrans" element={<RequirePerm perms={['screens.view', 'screens.manage', 'zones.manage']}><ScreensPage /></RequirePerm>} />
         <Route path="veille" element={<RequirePerm perms={['schedules.manage']}><SchedulesPage /></RequirePerm>} />
