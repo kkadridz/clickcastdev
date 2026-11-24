@@ -4,7 +4,8 @@
  *  GET  /api/alerts               historique de l'entité (30 dernières)
  *  GET  /api/alerts/active        alertes à l'écran dans l'entité
  *  GET  /api/alerts/pending       alertes en attente de validation (que l'utilisateur peut traiter)
- *  POST /api/alerts               demande / déclenche une alerte : toute l'entité (par défaut) ou certaines zones
+ *  POST /api/alerts               demande / déclenche une alerte : toute l'entité (par défaut) ou certains lieux
+ *                                  (areas, zones et/ou emplacements exacts)
  *  POST /api/alerts/:id/approve   valide une alerte en attente → affichée immédiatement
  *  POST /api/alerts/:id/reject    refuse (valideur, motif obligatoire) ou annule (auteur) une alerte en attente
  *  POST /api/alerts/:id/clear     retire une alerte à l'écran
@@ -35,6 +36,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { notifyAlertsChanged } from '../../realtime';
 import { forbidden, requireOrg } from '../access/access';
+import { targetProblem } from '../access/targeting';
 import { audit } from '../audit/audit';
 import { requireAuth } from '../auth/session';
 
@@ -43,7 +45,9 @@ const include = {
   createdBy: user,
   activatedBy: user,
   clearedBy: user,
+  areas: { select: { areaId: true } },
   zones: { select: { zoneId: true } },
+  locations: { select: { locationId: true } },
 } satisfies Prisma.EmergencyAlertInclude;
 type Row = Prisma.EmergencyAlertGetPayload<{ include: typeof include }>;
 
@@ -56,18 +60,40 @@ export const toPlayerAlert = (a: { id: string; level: string; title: string; mes
   activatedAt: (a.activatedAt ?? a.createdAt).toISOString(),
 });
 
-/** Le privilège s'applique à toutes les zones visées par l'alerte (aucune zone = toute l'entité). */
-function covers(req: Request, perm: Permission, zoneIds: string[]) {
-  const scope = req.access!.zoneScope(perm, req.orgId!);
-  if (scope === null) return false;
-  if (scope === 'ALL') return true;
-  return zoneIds.length > 0 && zoneIds.every((z) => scope.includes(z));
+/** Lieux visés par une alerte (tout vide = toute l'entité). */
+interface Places {
+  areaIds: string[];
+  zoneIds: string[];
+  locationIds: string[];
+}
+const placesOf = (a: Pick<Row, 'areas' | 'zones' | 'locations'>): Places => ({
+  areaIds: a.areas.map((x) => x.areaId),
+  zoneIds: a.zones.map((x) => x.zoneId),
+  locationIds: a.locations.map((x) => x.locationId),
+});
+const wholeEntity = (p: Places) => p.areaIds.length + p.zoneIds.length + p.locationIds.length === 0;
+
+/** Le privilège s'applique à tous les lieux visés par l'alerte (toute l'entité : il faut tout le périmètre). */
+function covers(req: Request, perm: Permission, places: Places) {
+  return req.access!.coversPlaces(perm, req.orgId!, places);
 }
 
-const zoneIdsOf = (a: Row) => a.zones.map((z) => z.zoneId);
+/** Tous les lieux de « old » sont compris dans « next » (alerte remplacée par une plus large). */
+function within(req: Request, old: Places, next: Places) {
+  if (wholeEntity(next)) return true;
+  if (wholeEntity(old)) return false;
+  const index = req.access!.places;
+  const areaOfZone = (z: string) => Object.entries(index?.zonesOfArea ?? {}).find(([, zones]) => zones.includes(z))?.[0];
+  const zoneCovered = (z: string) => next.zoneIds.includes(z) || next.areaIds.includes(areaOfZone(z) ?? '');
+  return (
+    old.areaIds.every((a) => next.areaIds.includes(a)) &&
+    old.zoneIds.every(zoneCovered) &&
+    old.locationIds.every((l) => next.locationIds.includes(l) || zoneCovered(index?.zoneOfLocation[l] ?? ''))
+  );
+}
 
 function toDto(req: Request, a: Row): AlertDto {
-  const zones = zoneIdsOf(a);
+  const places = placesOf(a);
   const pending = a.status === 'PENDING';
   return {
     id: a.id,
@@ -77,7 +103,7 @@ function toDto(req: Request, a: Row): AlertDto {
     sound: (a.sound as AlertSound | null) ?? null,
     organizationId: a.organizationId,
     status: a.status as AlertStatus,
-    zoneIds: zones,
+    ...places,
     createdAt: a.createdAt.toISOString(),
     createdBy: a.createdBy,
     activatedAt: a.activatedAt?.toISOString() ?? null,
@@ -86,29 +112,28 @@ function toDto(req: Request, a: Row): AlertDto {
     clearedBy: a.clearedBy,
     rejectReason: a.rejectReason,
     can: {
-      approve: pending && covers(req, 'alerts.approve', zones),
-      reject: pending && covers(req, 'alerts.approve', zones),
+      approve: pending && covers(req, 'alerts.approve', places),
+      reject: pending && covers(req, 'alerts.approve', places),
       cancel: pending && a.createdById === req.user!.id,
-      clear: a.status === 'ACTIVE' && covers(req, 'alerts.clear', zones),
+      clear: a.status === 'ACTIVE' && covers(req, 'alerts.clear', places),
     },
   };
 }
 
-/** L'utilisateur voit cette alerte (toute l'entité, ou au moins une de ses zones). */
+/** L'utilisateur voit cette alerte (toute l'entité, ou au moins un lieu de son périmètre). */
 function visible(req: Request, a: Row) {
   if (a.createdById === req.user!.id) return true;
-  const scopes = (['alerts.trigger', 'alerts.approve', 'alerts.clear'] as const).map((p) => req.access!.zoneScope(p, req.orgId!));
-  const scope = scopes.includes('ALL') ? 'ALL' : scopes.some((s) => s !== null) ? scopes.flatMap((s) => (Array.isArray(s) ? s : [])) : req.access!.hasOrganization(req.orgId!) ? 'ALL' : null;
-  if (scope === null) return false;
-  if (scope === 'ALL' || a.zones.length === 0) return true;
-  return a.zones.some((z) => scope.includes(z.zoneId));
+  const perms = ['alerts.trigger', 'alerts.approve', 'alerts.clear'] as const;
+  // Sans privilège « alertes », tout membre de l'entité voit les alertes (affichées sur ses écrans).
+  if (!perms.some((p) => req.access!.can(p, req.orgId!))) return req.access!.hasOrganization(req.orgId!);
+  return perms.some((p) => req.access!.overlapsPlaces(p, req.orgId!, placesOf(a)));
 }
 
 /** Met une alerte à l'écran : remplace les alertes en cours qu'elle couvre entièrement. */
-async function activate(req: Request, alertId: string, zones: string[]) {
+async function activate(req: Request, alertId: string, places: Places) {
   const now = new Date();
   const active = await prisma.emergencyAlert.findMany({ where: { organizationId: req.orgId!, status: 'ACTIVE' }, include });
-  const replaced = active.filter((a) => zones.length === 0 || (a.zones.length > 0 && a.zones.every((z) => zones.includes(z.zoneId))));
+  const replaced = active.filter((a) => within(req, placesOf(a), places));
   const [, updated] = await prisma.$transaction([
     prisma.emergencyAlert.updateMany({ where: { id: { in: replaced.map((a) => a.id) } }, data: { status: 'CLEARED', clearedAt: now, clearedById: req.user!.id } }),
     prisma.emergencyAlert.update({ where: { id: alertId }, data: { status: 'ACTIVE', activatedAt: now, activatedById: req.user!.id }, include }),
@@ -141,29 +166,38 @@ alertsRouter.post('/', async (req, res) => {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return;
   }
-  const { zoneIds, ...data } = parsed.data;
-  const zones = [...new Set(zoneIds)];
-  const scope = req.access!.zoneScope('alerts.trigger', req.orgId!);
-  if (scope === null) return forbidden(res);
-  if (zones.length === 0 && scope !== 'ALL') return forbidden(res, 'Vous ne pouvez déclencher une alerte que sur vos zones : choisissez-les');
-  if (scope !== 'ALL' && !zones.every((z) => scope.includes(z))) return forbidden(res, 'Une zone choisie est hors de votre périmètre');
-  if (zones.length && (await prisma.zone.count({ where: { id: { in: zones }, organizationId: req.orgId! } })) !== zones.length) {
-    res.status(400).json({ error: 'Une zone choisie n’existe plus' });
+  const { areaIds, zoneIds, locationIds, ...data } = parsed.data;
+  const places: Places = { areaIds: [...new Set(areaIds)], zoneIds: [...new Set(zoneIds)], locationIds: [...new Set(locationIds)] };
+  if (!req.access!.can('alerts.trigger', req.orgId!)) return forbidden(res);
+  if (wholeEntity(places) && !req.access!.canWholeOrg('alerts.trigger', req.orgId!))
+    return forbidden(res, 'Vous ne pouvez déclencher une alerte que sur vos zones : choisissez-les');
+  if (!covers(req, 'alerts.trigger', places)) return forbidden(res, 'Une zone choisie est hors de votre périmètre');
+  const problem = await targetProblem({ organizationId: req.orgId!, ...places, organizationIds: [] });
+  if (problem) {
+    res.status(400).json({ error: problem });
     return;
   }
 
   // Demande enregistrée « en attente » ; mise à l'écran tout de suite si l'auteur est valideur.
   const created = await prisma.emergencyAlert.create({
-    data: { ...data, status: 'PENDING', organizationId: req.orgId!, createdById: req.user!.id, zones: { create: zones.map((zoneId) => ({ zoneId })) } },
+    data: {
+      ...data,
+      status: 'PENDING',
+      organizationId: req.orgId!,
+      createdById: req.user!.id,
+      areas: { create: places.areaIds.map((areaId) => ({ areaId })) },
+      zones: { create: places.zoneIds.map((zoneId) => ({ zoneId })) },
+      locations: { create: places.locationIds.map((locationId) => ({ locationId })) },
+    },
     include,
   });
-  const direct = covers(req, 'alerts.approve', zones);
-  const result = direct ? await activate(req, created.id, zones) : created;
+  const direct = covers(req, 'alerts.approve', places);
+  const result = direct ? await activate(req, created.id, places) : created;
 
   await audit(req, direct ? 'ALERT_ON' : 'ALERT_REQUEST', 'EmergencyAlert', created.id, {
     level: created.level,
     title: created.title,
-    zones: zones.length || 'entité',
+    lieux: wholeEntity(places) ? 'entité' : places.areaIds.length + places.zoneIds.length + places.locationIds.length,
     son: created.sound ?? 'aucun',
   });
   notifyAlertsChanged();
@@ -182,8 +216,8 @@ alertsRouter.post('/:id/approve', async (req, res) => {
     res.status(404).json({ error: 'Cette alerte n’est plus en attente de validation' });
     return;
   }
-  if (!covers(req, 'alerts.approve', zoneIdsOf(alert))) return forbidden(res, 'Vous ne pouvez pas valider cette alerte');
-  const updated = await activate(req, alert.id, zoneIdsOf(alert));
+  if (!covers(req, 'alerts.approve', placesOf(alert))) return forbidden(res, 'Vous ne pouvez pas valider cette alerte');
+  const updated = await activate(req, alert.id, placesOf(alert));
   await audit(req, 'ALERT_ON', 'EmergencyAlert', alert.id, { title: alert.title, validation: true, demandeur: alert.createdBy?.name ?? '—' });
   notifyAlertsChanged();
   console.log(`[alerte] VALIDÉE par ${req.user!.name} : ${alert.title}`);
@@ -197,7 +231,7 @@ alertsRouter.post('/:id/reject', async (req, res) => {
     return;
   }
   const { reason } = alertRejectSchema.parse(req.body ?? {});
-  const approver = covers(req, 'alerts.approve', zoneIdsOf(alert));
+  const approver = covers(req, 'alerts.approve', placesOf(alert));
   const author = alert.createdById === req.user!.id;
   if (!approver && !author) return forbidden(res);
   if (approver && !author && !reason) {
@@ -220,7 +254,7 @@ alertsRouter.post('/:id/clear', async (req, res) => {
     res.status(404).json({ error: 'Aucune alerte en cours' });
     return;
   }
-  if (!covers(req, 'alerts.clear', zoneIdsOf(alert))) return forbidden(res, 'Cette alerte dépasse votre périmètre : elle doit être retirée par un responsable de toute l’entité');
+  if (!covers(req, 'alerts.clear', placesOf(alert))) return forbidden(res, 'Cette alerte dépasse votre périmètre : elle doit être retirée par un responsable de toute l’entité');
   const cleared = await prisma.emergencyAlert.update({ where: { id: alert.id }, data: { status: 'CLEARED', clearedAt: new Date(), clearedById: req.user!.id }, include });
   await audit(req, 'ALERT_OFF', 'EmergencyAlert', cleared.id, { title: cleared.title });
   notifyAlertsChanged();
@@ -231,6 +265,6 @@ alertsRouter.post('/:id/clear', async (req, res) => {
 /** Nombre d'alertes en attente que l'utilisateur peut valider (pastille du menu). */
 export async function pendingAlertsCount(req: Request) {
   if (!req.access!.can('alerts.approve', req.orgId!)) return 0;
-  const rows = await prisma.emergencyAlert.findMany({ where: { organizationId: req.orgId!, status: 'PENDING' }, include: { zones: { select: { zoneId: true } } } });
-  return rows.filter((a) => covers(req, 'alerts.approve', a.zones.map((z) => z.zoneId))).length;
+  const rows = await prisma.emergencyAlert.findMany({ where: { organizationId: req.orgId!, status: 'PENDING' }, include });
+  return rows.filter((a) => covers(req, 'alerts.approve', placesOf(a))).length;
 }

@@ -13,7 +13,7 @@ import type {
   WelcomeLayout,
 } from './constants';
 import type { CountryCode } from './occasions';
-import type { GrantDto, TargetMode } from './permissions';
+import type { GrantDto, PlaceSet, TargetMode } from './permissions';
 import type { SleepRuleDto } from './time';
 
 // ---------------------------------------------------------------------
@@ -35,8 +35,10 @@ export interface TargetDto {
   /** Entité propriétaire */
   organizationId: string;
   targetMode: TargetMode;
-  /** Mode ZONES : zones visées */
+  /** Mode ZONES (« certains lieux ») : areas, zones et emplacements exacts visés */
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   /** Mode GROUP : autres entités visées (en plus de l'entité propriétaire) */
   organizationIds: string[];
 }
@@ -290,9 +292,35 @@ export const ADMIN_EVENTS = {
 // Écrans, zones, alertes (back-office)
 // ---------------------------------------------------------------------
 
+/** Area : premier niveau de lieu (Entité → Area → Zone → Emplacement exact). */
+export interface AreaDto {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string | null;
+  zoneCount: number;
+  screenCount: number;
+}
+
+/** Emplacement exact dans une zone. */
+export interface ExactLocationDto {
+  id: string;
+  zoneId: string;
+  name: string;
+  screenCount: number;
+}
+
+/** Tous les lieux de l'entité, en une fois (formulaires de ciblage, écrans, supervision). */
+export interface PlacesDto {
+  areas: AreaDto[];
+  zones: ZoneDto[];
+  locations: ExactLocationDto[];
+}
+
 export interface ZoneDto {
   id: string;
   organizationId: string;
+  areaId: string;
   name: string;
   description: string | null;
   screenCount: number;
@@ -303,8 +331,10 @@ export interface ScreenDto {
   id: string;
   organizationId: string | null;
   name: string;
-  location: string | null;
+  /** Lieu de l'écran : area (déduite de la zone), zone, emplacement exact. */
+  area: { id: string; name: string } | null;
   zone: { id: string; name: string } | null;
+  location: { id: string; name: string } | null;
   /** Planning propre à l'écran (sinon : celui de sa zone). */
   sleepSchedule: { id: string; name: string } | null;
   /** En veille selon son planning (dernier signal reçu). */
@@ -335,7 +365,9 @@ export interface AssignmentDto {
   /** null = toutes les entités */
   organizationId: string | null;
   allZones: boolean;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
 }
 
 export interface UserDto {
@@ -368,6 +400,12 @@ export interface AuditPageDto {
 }
 
 export interface SafetyDto {
+  id: string;
+  /** ENTITY = compteur général de l'entité ; sinon compteur d'une area, d'une zone ou d'un emplacement */
+  placeKind: 'ENTITY' | 'area' | 'zone' | 'location';
+  placeId: string | null;
+  /** Peut modifier ce compteur (droits sur ce lieu). */
+  canManage: boolean;
   lastAccidentAt: string;
   recordDays: number;
   visible: boolean;
@@ -418,8 +456,10 @@ export interface OrganizationDto {
 export interface AlertDto extends Omit<PlayerAlert, 'activatedAt'> {
   organizationId: string;
   status: AlertStatus;
-  /** Zones visées (vide = toute l'entité) */
+  /** Lieux visés (tout vide = toute l'entité) */
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   createdAt: string;
   createdBy: { id: string; name: string } | null;
   /** Mise à l'écran (null tant qu'elle n'est pas validée) ; activatedBy = valideur */
@@ -563,6 +603,10 @@ export interface DailyIdeaDto {
   active: boolean;
   startAt: string | null;
   endAt: string | null;
+  /** Lieux où l'idée s'affiche (tout vide = toute l'entité). */
+  places: PlaceSet;
+  /** Peut modifier / supprimer cette idée (droits sur ses lieux). */
+  canEdit: boolean;
   createdAt: string;
 }
 
@@ -578,6 +622,10 @@ export interface InspirationSettingsDto {
   qrImageUrl: string | null;
   onlineSyncEnabled: boolean;
   lastOnlineSyncAt: string | null;
+  /** Lieux où s'affichent les proverbes (tout vide = toute l'entité). */
+  proverbPlaces: PlaceSet;
+  /** Peut gérer proverbes et enchaînement (droit sur toute l'entité). */
+  canManageAll: boolean;
 }
 
 /** Résultat d'un import (Excel, bibliothèque, en ligne). */
@@ -602,6 +650,10 @@ export interface NominationDto {
   photoUrl: string | null;
   reason: NominationReason;
   details: string;
+  /** Lieu de travail de l'employé (tout vide = non précisé). */
+  workplace: PlaceSet;
+  /** Lieux d'affichage du lauréat (tout vide = toute l'entité). */
+  displayPlaces: PlaceSet;
   status: NominationStatus;
   proposedBy: { id: string; name: string };
   createdAt: string;

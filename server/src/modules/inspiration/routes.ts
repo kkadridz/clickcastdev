@@ -19,8 +19,13 @@
  *  PUT    /api/inspiration/ideas/:id
  *  DELETE /api/inspiration/ideas/:id
  *
- * Droit nécessaire : « inspiration.manage » dans l'entité. Ces contenus sont
- * diffusés directement (comme le bandeau), sans circuit de validation.
+ * Droits (« inspiration.manage ») :
+ *  - proverbes, enchaînement, QR code : privilège sur toute l'entité ;
+ *  - idées du jour : privilège sur les lieux de l'idée (un RH limité à une area
+ *    gère les idées de son area ; une idée « toute l'entité » demande toute l'entité).
+ * Lieux : chaque idée a ses lieux d'affichage ; les proverbes s'affichent sur les
+ * lieux choisis dans les réglages (vide = toute l'entité).
+ * Ces contenus sont diffusés directement (comme le bandeau), sans circuit de validation.
  */
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -30,12 +35,16 @@ import {
   DEFAULT_IDEA_EMAIL,
   fieldErrors,
   inspirationSettingsSchema,
+  isEmptyPlaces,
   LANGUAGES,
+  parsePlaces,
   proverbSchema,
   PROVERB_SOURCES,
+  serializePlaces,
   type DailyIdeaDto,
   type InspirationSettingsDto,
   type Language,
+  type PlaceSet,
   type ProverbDto,
   type ProverbImportResult,
   type ProverbListDto,
@@ -46,6 +55,7 @@ import { config } from '../../config';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
 import { forbidden, requireOrg } from '../access/access';
+import { targetProblem } from '../access/targeting';
 import { audit } from '../audit/audit';
 import { requireAuth } from '../auth/session';
 import { mediaUrl } from '../contents/mapper';
@@ -55,11 +65,21 @@ export const inspirationRouter = Router();
 inspirationRouter.use(requireAuth, requireOrg);
 
 const canManage = (req: Request) => req.access!.can('inspiration.manage', req.orgId!);
+const canManageAll = (req: Request) => req.access!.canWholeOrg('inspiration.manage', req.orgId!);
 const guard = (req: Request, res: Response) => {
   if (canManage(req)) return true;
   forbidden(res);
   return false;
 };
+/** Proverbes, enchaînement, QR code : réservés à qui gère toute l'entité. */
+const guardAll = (req: Request, res: Response) => {
+  if (canManageAll(req)) return true;
+  forbidden(res, 'Réservé aux personnes qui gèrent toute l’entité');
+  return false;
+};
+/** Droits sur des lieux (vide = toute l'entité). */
+const coversPlaces = (req: Request, places: PlaceSet) =>
+  isEmptyPlaces(places) ? canManageAll(req) : req.access!.coversPlaces('inspiration.manage', req.orgId!, places);
 const toLanguage = (v: string): Language => (LANGUAGES.includes(v as Language) ? (v as Language) : 'fr');
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -72,7 +92,7 @@ export async function settingsOf(orgId: string): Promise<InspirationSettings> {
   );
 }
 
-const toSettingsDto = (s: InspirationSettings): InspirationSettingsDto => ({
+const toSettingsDto = (s: InspirationSettings, req: Request): InspirationSettingsDto => ({
   proverbsEnabled: s.proverbsEnabled,
   ideasEnabled: s.ideasEnabled,
   proverbsInRow: s.proverbsInRow,
@@ -84,15 +104,17 @@ const toSettingsDto = (s: InspirationSettings): InspirationSettingsDto => ({
   qrImageUrl: mediaUrl(s.qrImageId),
   onlineSyncEnabled: s.onlineSyncEnabled,
   lastOnlineSyncAt: iso(s.lastOnlineSyncAt),
+  proverbPlaces: parsePlaces(s.proverbPlaces),
+  canManageAll: canManageAll(req),
 });
 
 inspirationRouter.get('/settings', async (req, res) => {
   if (!guard(req, res)) return;
-  res.json(toSettingsDto(await settingsOf(req.orgId!)));
+  res.json(toSettingsDto(await settingsOf(req.orgId!), req));
 });
 
 inspirationRouter.put('/settings', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const parsed = inspirationSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
@@ -102,15 +124,23 @@ inspirationRouter.put('/settings', async (req, res) => {
     res.status(400).json({ error: 'Image du QR code introuvable : renvoyez-la' });
     return;
   }
+  const problem = await targetProblem({ organizationId: req.orgId!, ...parsed.data.proverbPlaces, organizationIds: [] });
+  if (problem) {
+    res.status(400).json({ error: problem });
+    return;
+  }
   await settingsOf(req.orgId!);
-  const saved = await prisma.inspirationSettings.update({ where: { organizationId: req.orgId! }, data: parsed.data });
+  const saved = await prisma.inspirationSettings.update({
+    where: { organizationId: req.orgId! },
+    data: { ...parsed.data, proverbPlaces: serializePlaces(parsed.data.proverbPlaces) },
+  });
   await audit(req, 'UPDATE', 'InspirationSettings', req.orgId!, {
     proverbs: saved.proverbsEnabled ? saved.proverbsInRow : 0,
     ideas: saved.ideasEnabled ? saved.ideasInRow : 0,
     every: saved.everyNContents,
   });
   notifyPlayers();
-  res.json(toSettingsDto(saved));
+  res.json(toSettingsDto(saved, req));
 });
 
 // --- Proverbes ----------------------------------------------------------------------------
@@ -127,7 +157,7 @@ const toProverbDto = (p: Proverb): ProverbDto => ({
 const LIST_LIMIT = 300;
 
 inspirationRouter.get('/proverbs', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const language = typeof req.query.language === 'string' && LANGUAGES.includes(req.query.language as Language) ? req.query.language : undefined;
   const source = typeof req.query.source === 'string' && PROVERB_SOURCES.includes(req.query.source as ProverbSource) ? req.query.source : undefined;
@@ -149,7 +179,7 @@ inspirationRouter.get('/proverbs', async (req, res) => {
 });
 
 inspirationRouter.post('/proverbs', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const parsed = proverbSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
@@ -172,7 +202,7 @@ async function loadProverb(req: Request, res: Response): Promise<Proverb | null>
 }
 
 inspirationRouter.put('/proverbs/:id', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const existing = await loadProverb(req, res);
   if (!existing) return;
   const parsed = proverbSchema.safeParse(req.body);
@@ -192,7 +222,7 @@ inspirationRouter.put('/proverbs/:id', async (req, res) => {
 });
 
 inspirationRouter.delete('/proverbs/:id', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const existing = await loadProverb(req, res);
   if (!existing) return;
   await prisma.proverb.delete({ where: { id: existing.id } });
@@ -202,7 +232,7 @@ inspirationRouter.delete('/proverbs/:id', async (req, res) => {
 });
 
 inspirationRouter.post('/proverbs/delete-source', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const source = (req.body as { source?: unknown } | undefined)?.source;
   if (typeof source !== 'string' || !PROVERB_SOURCES.includes(source as ProverbSource)) {
     res.status(400).json({ error: 'Provenance inconnue' });
@@ -245,7 +275,7 @@ async function addProverbs(
 const TEMPLATE_HEADERS = ['Proverbe', 'Auteur (qui l’a dit)', 'Langue (fr, ar, en)'];
 
 inspirationRouter.get('/proverbs/template', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const book = new ExcelJS.Workbook();
   book.creator = 'Baladna ClickCast';
   const sheet = book.addWorksheet('Proverbes', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -307,7 +337,7 @@ function cellText(value: ExcelJS.CellValue): string {
 }
 
 inspirationRouter.post('/proverbs/import', excelUpload.single('file'), async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   if (!req.file) {
     res.status(400).json({ error: 'Choisissez un fichier Excel (.xlsx)' });
     return;
@@ -342,7 +372,7 @@ inspirationRouter.post('/proverbs/import', excelUpload.single('file'), async (re
 });
 
 inspirationRouter.post('/proverbs/library', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   const languages = Array.isArray((req.body as { languages?: unknown } | undefined)?.languages)
     ? ((req.body as { languages: unknown[] }).languages.filter((l) => LANGUAGES.includes(l as Language)) as Language[])
     : [...LANGUAGES];
@@ -374,7 +404,7 @@ export async function syncOnlineProverbs(orgId: string, userId: string | null = 
 
 let lastManualSync = 0;
 inspirationRouter.post('/proverbs/sync', async (req, res) => {
-  if (!guard(req, res)) return;
+  if (!guardAll(req, res)) return;
   // Le service gratuit limite à 5 demandes par 30 secondes.
   if (Date.now() - lastManualSync < 30_000) {
     res.status(429).json({ error: 'Une synchronisation vient d’être faite : réessayez dans 30 secondes' });
@@ -417,7 +447,7 @@ export function scheduleProverbSync() {
 }
 
 // --- Idées du jour ------------------------------------------------------------------------
-const toIdeaDto = (i: DailyIdea): DailyIdeaDto => ({
+const toIdeaDto = (req: Request, i: DailyIdea): DailyIdeaDto => ({
   id: i.id,
   text: i.text,
   employeeName: i.employeeName,
@@ -426,6 +456,8 @@ const toIdeaDto = (i: DailyIdea): DailyIdeaDto => ({
   active: i.active,
   startAt: iso(i.startAt),
   endAt: iso(i.endAt),
+  places: parsePlaces(i.places),
+  canEdit: coversPlaces(req, parsePlaces(i.places)),
   createdAt: i.createdAt.toISOString(),
 });
 const toDate = (v: string | null) => (v ? new Date(v) : null);
@@ -433,7 +465,8 @@ const toDate = (v: string | null) => (v ? new Date(v) : null);
 inspirationRouter.get('/ideas', async (req, res) => {
   if (!guard(req, res)) return;
   const rows = await prisma.dailyIdea.findMany({ where: { organizationId: req.orgId! }, orderBy: { createdAt: 'desc' } });
-  res.json(rows.map(toIdeaDto));
+  // Un RH limité à certains lieux ne voit que les idées qui les concernent.
+  res.json(rows.filter((i) => req.access!.overlapsPlaces('inspiration.manage', req.orgId!, parsePlaces(i.places))).map((i) => toIdeaDto(req, i)));
 });
 
 inspirationRouter.post('/ideas', async (req, res) => {
@@ -444,18 +477,38 @@ inspirationRouter.post('/ideas', async (req, res) => {
     return;
   }
   const d = parsed.data;
+  const problem = await ideaPlacesProblem(req, d.places);
+  if (problem) return void problem(res);
   const row = await prisma.dailyIdea.create({
-    data: { ...d, startAt: toDate(d.startAt), endAt: toDate(d.endAt), organizationId: req.orgId!, createdById: req.user!.id },
+    data: { ...d, places: serializePlaces(d.places), startAt: toDate(d.startAt), endAt: toDate(d.endAt), organizationId: req.orgId!, createdById: req.user!.id },
   });
   await audit(req, 'CREATE', 'DailyIdea', row.id, { text: row.text.slice(0, 80), employee: row.employeeName });
   notifyPlayers();
-  res.status(201).json(toIdeaDto(row));
+  res.status(201).json(toIdeaDto(req, row));
 });
 
 async function loadIdea(req: Request, res: Response): Promise<DailyIdea | null> {
   const row = await prisma.dailyIdea.findFirst({ where: { id: String(req.params.id), organizationId: req.orgId! } });
-  if (!row) res.status(404).json({ error: 'Idée introuvable' });
+  if (!row) {
+    res.status(404).json({ error: 'Idée introuvable' });
+    return null;
+  }
+  if (!coversPlaces(req, parsePlaces(row.places))) {
+    forbidden(res, 'Cette idée concerne des lieux hors de votre périmètre');
+    return null;
+  }
   return row;
+}
+
+/** Lieux d'une idée : existants et dans le périmètre de l'utilisateur. Renvoie une réponse d'erreur ou null. */
+async function ideaPlacesProblem(req: Request, places: PlaceSet): Promise<((res: Response) => void) | null> {
+  const problem = await targetProblem({ organizationId: req.orgId!, ...places, organizationIds: [] });
+  if (problem) return (res) => res.status(400).json({ error: problem });
+  if (!coversPlaces(req, places)) {
+    return (res) =>
+      forbidden(res, isEmptyPlaces(places) ? 'Choisissez les lieux de votre périmètre (vous ne gérez pas toute l’entité)' : 'Un lieu choisi est hors de votre périmètre');
+  }
+  return null;
 }
 
 inspirationRouter.put('/ideas/:id', async (req, res) => {
@@ -468,10 +521,15 @@ inspirationRouter.put('/ideas/:id', async (req, res) => {
     return;
   }
   const d = parsed.data;
-  const row = await prisma.dailyIdea.update({ where: { id: existing.id }, data: { ...d, startAt: toDate(d.startAt), endAt: toDate(d.endAt) } });
+  const problem = await ideaPlacesProblem(req, d.places);
+  if (problem) return void problem(res);
+  const row = await prisma.dailyIdea.update({
+    where: { id: existing.id },
+    data: { ...d, places: serializePlaces(d.places), startAt: toDate(d.startAt), endAt: toDate(d.endAt) },
+  });
   await audit(req, 'UPDATE', 'DailyIdea', row.id, { text: row.text.slice(0, 80), active: row.active });
   notifyPlayers();
-  res.json(toIdeaDto(row));
+  res.json(toIdeaDto(req, row));
 });
 
 inspirationRouter.delete('/ideas/:id', async (req, res) => {

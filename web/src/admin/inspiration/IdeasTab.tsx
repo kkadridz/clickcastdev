@@ -22,6 +22,8 @@ import { ideaMailto, qrPngDataUrl, useQrSvg } from '../../lib/qr';
 import { cn } from '../../slides/parts';
 import { IdeaSlide } from '../../slides/special';
 import { toDateTimeInput } from '../announcements/formState';
+import { usePlaces } from '../realtime';
+import { describePlaces, placesToTarget, TargetField, targetToPlaces, type TargetValue } from '../ZoneTargetField';
 import { useT } from '../i18n';
 import { ImageUpload } from '../ImageUpload';
 import { ScaledSlide } from '../SlidePreview';
@@ -32,6 +34,7 @@ type Message = { kind: 'success' | 'error'; text: string } | null;
 
 export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto; save: SaveSettings }) {
   const { t, fmtDate } = useT();
+  const { places } = usePlaces();
   const [ideas, setIdeas] = useState<DailyIdeaDto[] | null>(null);
   const [editing, setEditing] = useState<DailyIdeaDto | 'new' | null>(null);
   const [message, setMessage] = useState<Message>(null);
@@ -68,7 +71,7 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
           {message.text}
         </Alert>
       )}
-      <QrCard settings={settings} save={save} onMessage={setMessage} />
+      {settings.canManageAll && <QrCard settings={settings} save={save} onMessage={setMessage} />}
 
       <Card
         title={t('Idées retenues')}
@@ -111,6 +114,10 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
                     </p>
                     <p className="mt-0.5 text-sm text-slate-500">
                       {[i.employeeName, i.department].filter(Boolean).join(' · ') || t('Auteur non précisé')}
+                      {' · '}
+                      {i.places.areaIds.length + i.places.zoneIds.length + i.places.locationIds.length
+                        ? describePlaces(places, i.places).join(', ')
+                        : t('Toute l’entité')}
                       {(i.startAt || i.endAt) && (
                         <span>
                           {' · '}
@@ -120,7 +127,7 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
                     </p>
                   </div>
                   {onScreen(i) ? <Badge className="bg-emerald-600 text-white">{t('À l’écran')}</Badge> : <Badge className="bg-slate-100 text-slate-500">{t('Pas à l’écran')}</Badge>}
-                  <div className="flex">
+                  <div className={cn('flex', !i.canEdit && 'hidden')}>
                     <Button variant="ghost" className="px-2.5" title={i.active ? t('Désactiver') : t('Activer')} onClick={() => void toggle(i)}>
                       <Power className={cn('size-4', i.active ? 'text-emerald-600' : 'text-slate-400')} />
                     </Button>
@@ -256,6 +263,8 @@ function QrCard({ settings, save, onMessage }: { settings: InspirationSettingsDt
 // Formulaire d'idée
 // ---------------------------------------------------------------------
 interface IdeaDraft {
+  /** Lieux d'affichage de l'idée */
+  target: TargetValue;
   text: string;
   employeeName: string;
   department: string;
@@ -280,8 +289,8 @@ function IdeaForm({
   const { t, lang } = useT();
   const [d, setD] = useState<IdeaDraft>(() =>
     initial
-      ? { ...initial, startAt: toDateTimeInput(initial.startAt), endAt: toDateTimeInput(initial.endAt) }
-      : { text: '', employeeName: '', department: '', language: lang, active: true, startAt: '', endAt: '' },
+      ? { ...initial, target: placesToTarget(initial.places), startAt: toDateTimeInput(initial.startAt), endAt: toDateTimeInput(initial.endAt) }
+      : { target: placesToTarget({ areaIds: [], zoneIds: [], locationIds: [] }), text: '', employeeName: '', department: '', language: lang, active: true, startAt: '', endAt: '' },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -290,7 +299,8 @@ function IdeaForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const body = { ...d, startAt: fromInput(d.startAt), endAt: fromInput(d.endAt) };
+    const { target, ...rest } = d;
+    const body = { ...rest, places: targetToPlaces(target), startAt: fromInput(d.startAt), endAt: fromInput(d.endAt) };
     const parsed = dailyIdeaSchema.safeParse(body);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
@@ -344,6 +354,7 @@ function IdeaForm({
             <input type="datetime-local" value={d.endAt} onChange={(e) => set({ endAt: e.target.value })} className={inputClass(!!errors.endAt)} />
           </Field>
         </div>
+        <TargetField value={d.target} onChange={(target) => set({ target })} perms={['inspiration.manage']} allowGroup={false} legend={t('Écrans qui affichent cette idée')} errors={errors} />
         <div className="flex gap-2">
           <Button type="submit" loading={saving}>
             {initial ? t('Enregistrer') : t('Ajouter')}

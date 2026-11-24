@@ -18,6 +18,7 @@ import { schedulesRouter } from './modules/schedules/routes';
 import { usersRouter } from './modules/users/routes';
 import { authRouter } from './modules/auth/routes';
 import { screensRouter, zonesRouter } from './modules/screens/routes';
+import { areasRouter, locationsRouter, placesRouter } from './modules/screens/places';
 import { contentsRouter } from './modules/contents/routes';
 import { mediaRouter } from './modules/media/routes';
 import { playerRouter } from './modules/player/routes';
@@ -75,6 +76,9 @@ export function createApp() {
   api.use('/media', mediaRouter);
   api.use('/screens', screensRouter);
   api.use('/zones', zonesRouter);
+  api.use('/areas', areasRouter);
+  api.use('/locations', locationsRouter);
+  api.use('/places', placesRouter);
   api.use('/alerts', alertsRouter);
   api.use('/users', usersRouter);
   api.use('/audit', auditRouter);

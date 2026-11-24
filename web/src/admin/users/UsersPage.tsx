@@ -1,6 +1,6 @@
 /**
  * Utilisateurs (privilège users.manage) : comptes, activation, mot de passe,
- * et attributions de rôles (rôle + entité + zones).
+ * et attributions de rôles (rôle + entité + lieux : areas, zones, emplacements exacts).
  *
  * On ne voit et ne modifie que les attributions des entités que l'on gère ;
  * les autres sont affichées en lecture seule et conservées.
@@ -18,7 +18,7 @@ import {
   type AssignmentInput,
   type RoleDto,
   type UserDto,
-  type ZoneDto,
+  type PlacesDto,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
@@ -27,34 +27,37 @@ import { useT } from '../i18n';
 import { useOrg } from '../org';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { RoleName } from '../roles/RoleName';
+import { PlacePicker } from '../PlacePicker';
+import { describePlaces } from '../ZoneTargetField';
 
-/** Zones de n'importe quelle entité accessible (l'en-tête d'entité est remplacé pour cet appel). */
-function useZonesByOrg() {
-  const [cache, setCache] = useState<Record<string, ZoneDto[]>>({});
+/** Lieux (areas, zones, emplacements) de n'importe quelle entité accessible (l'en-tête d'entité est remplacé pour cet appel). */
+function usePlacesByOrg() {
+  const [cache, setCache] = useState<Record<string, PlacesDto>>({});
   const load = useCallback(
     (orgId: string) => {
       if (cache[orgId]) return;
-      void api<ZoneDto[]>('/zones', { headers: { 'X-Organization-Id': orgId } })
-        .then((z) => setCache((c) => ({ ...c, [orgId]: z })))
-        .catch(() => setCache((c) => ({ ...c, [orgId]: [] })));
+      void api<PlacesDto>('/places', { headers: { 'X-Organization-Id': orgId } })
+        .then((p) => setCache((c) => ({ ...c, [orgId]: p })))
+        .catch(() => setCache((c) => ({ ...c, [orgId]: { areas: [], zones: [], locations: [] } })));
     },
     [cache],
   );
-  return { zonesOf: (orgId: string | null) => (orgId ? cache[orgId] : undefined), load };
+  return { placesOf: (orgId: string | null) => (orgId ? cache[orgId] : undefined), load };
 }
 
 interface Row extends AssignmentInput {
   key: string;
 }
 let seq = 0;
-const newRow = (a: Partial<AssignmentInput> = {}): Row => ({ key: `a${++seq}`, roleId: '', organizationId: null, allZones: true, zoneIds: [], ...a });
+const noPlaces = { areaIds: [], zoneIds: [], locationIds: [] };
+const newRow = (a: Partial<AssignmentInput> = {}): Row => ({ key: `a${++seq}`, roleId: '', organizationId: null, allZones: true, ...noPlaces, ...a });
 
 /** Éditeur des attributions de rôles d'un compte. */
 function AssignmentsEditor({ rows, setRows, roles }: { rows: Row[]; setRows: (rows: Row[]) => void; roles: RoleDto[] }) {
   const { t } = useT();
   const access = useAccess();
   const { org, orgs } = useOrg();
-  const { zonesOf, load } = useZonesByOrg();
+  const { placesOf, load } = usePlacesByOrg();
   const managedOrgs = orgs.filter((o) => access.canWholeOrg('users.manage', o.id));
   const canAll = access.canGlobally('users.manage');
 
@@ -68,7 +71,7 @@ function AssignmentsEditor({ rows, setRows, roles }: { rows: Row[]; setRows: (ro
   return (
     <div className="space-y-3">
       {rows.map((r) => {
-        const zones = zonesOf(r.organizationId);
+        const places = placesOf(r.organizationId);
         const roleChoices = roles.filter((ro) => ro.scope === 'GLOBAL' || ro.organizationId === r.organizationId);
         return (
           <div key={r.key} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
@@ -87,7 +90,7 @@ function AssignmentsEditor({ rows, setRows, roles }: { rows: Row[]; setRows: (ro
               <Field label={t('Entité')}>
                 <select
                   value={r.organizationId ?? ''}
-                  onChange={(e) => set(r.key, { organizationId: e.target.value || null, allZones: true, zoneIds: [] })}
+                  onChange={(e) => set(r.key, { organizationId: e.target.value || null, allZones: true, ...noPlaces })}
                   className={inputClass()}
                 >
                   {canAll && <option value="">{t('Toutes les entités')}</option>}
@@ -106,31 +109,27 @@ function AssignmentsEditor({ rows, setRows, roles }: { rows: Row[]; setRows: (ro
               <div className="mt-2">
                 <div className="flex flex-wrap gap-2 text-sm">
                   <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={r.allZones !== false} onChange={() => set(r.key, { allZones: true, zoneIds: [] })} className="accent-brand" />
-                    {t('Toutes les zones')}
+                    <input type="radio" checked={r.allZones !== false} onChange={() => set(r.key, { allZones: true, ...noPlaces })} className="accent-brand" />
+                    {t('Tous les lieux de l’entité')}
                   </label>
                   <label className="flex items-center gap-1.5">
                     <input type="radio" checked={r.allZones === false} onChange={() => set(r.key, { allZones: false })} className="accent-brand" />
-                    {t('Certaines zones seulement')}
+                    {t('Certains lieux seulement')}
                   </label>
                 </div>
                 {r.allZones === false && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {(zones ?? []).map((z) => {
-                      const on = r.zoneIds?.includes(z.id) ?? false;
-                      return (
-                        <label key={z.id} className={cn('cursor-pointer rounded-full border px-3 py-1 text-xs', on ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white')}>
-                          <input
-                            type="checkbox"
-                            className="sr-only"
-                            checked={on}
-                            onChange={() => set(r.key, { zoneIds: on ? r.zoneIds!.filter((x) => x !== z.id) : [...(r.zoneIds ?? []), z.id] })}
-                          />
-                          {z.name}
-                        </label>
-                      );
-                    })}
-                    {zones && zones.length === 0 && <span className="text-xs text-slate-500">{t('Aucune zone dans cette entité.')}</span>}
+                  <div className="mt-2">
+                    <p className="mb-2 text-xs text-slate-500">{t('Cochez une area pour cocher toutes ses zones et tous leurs emplacements, puis décochez ce que vous ne voulez pas.')}</p>
+                    {places ? (
+                      <PlacePicker
+                        places={places}
+                        value={{ areaIds: r.areaIds ?? [], zoneIds: r.zoneIds ?? [], locationIds: r.locationIds ?? [] }}
+                        onChange={(p) => set(r.key, p)}
+                        showScreens={false}
+                      />
+                    ) : (
+                      <Spinner />
+                    )}
                   </div>
                 )}
               </div>
@@ -146,11 +145,14 @@ function AssignmentsEditor({ rows, setRows, roles }: { rows: Row[]; setRows: (ro
 }
 
 /** Pastille lisible d'une attribution : « Publisher · Baladna Qatar · Production ». */
-function AssignmentChip({ a, zonesOf }: { a: AssignmentDto; zonesOf?: (orgId: string) => ZoneDto[] | undefined }) {
+function AssignmentChip({ a, placesOf }: { a: AssignmentDto; placesOf?: (orgId: string) => PlacesDto | undefined }) {
   const { t } = useT();
   const { orgs } = useOrg();
   const orgName = a.organizationId ? (orgs.find((o) => o.id === a.organizationId)?.name ?? t('Autre entité')) : t('Toutes les entités');
-  const zones = a.allZones ? t('toutes les zones') : (a.organizationId && zonesOf?.(a.organizationId)?.filter((z) => a.zoneIds.includes(z.id)).map((z) => z.name).join(', ')) || t('{n} zone(s)', { n: a.zoneIds.length });
+  const count = a.areaIds.length + a.zoneIds.length + a.locationIds.length;
+  const zones = a.allZones
+    ? t('tous les lieux')
+    : (a.organizationId && describePlaces(placesOf?.(a.organizationId) ?? null, a).join(', ')) || t('{n} lieu(x)', { n: count });
   return (
     <Badge className={a.roleKey === 'SUPER_ADMIN' ? 'bg-brand/10 text-brand' : 'bg-slate-100 text-slate-700'}>
       <RoleName role={{ key: a.roleKey, name: a.roleName }} compact /> · <Building2 className="size-3" /> {orgName} · {zones}
@@ -267,7 +269,7 @@ export function UsersPage() {
   const me = useUser();
   const { refresh } = useAuth();
   const { t, fmtDate } = useT();
-  const { zonesOf, load } = useZonesByOrg();
+  const { placesOf, load } = usePlacesByOrg();
   const [users, setUsers] = useState<UserDto[] | null>(null);
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -288,7 +290,7 @@ export function UsersPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">{t('Utilisateurs')}</h1>
-          <p className="text-sm text-slate-500">{t('Chaque compte reçoit un ou plusieurs rôles, pour une entité (ou toutes) et pour toutes ses zones ou certaines seulement.')}</p>
+          <p className="text-sm text-slate-500">{t('Chaque compte reçoit un ou plusieurs rôles, pour une entité (ou toutes) et pour tous ses lieux ou certains seulement (areas, zones, emplacements exacts).')}</p>
         </div>
         {!creating && (
           <Button onClick={() => setCreating(true)}>
@@ -355,7 +357,7 @@ export function UsersPage() {
                       {u.email}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {u.assignments.length ? u.assignments.map((a) => <AssignmentChip key={a.id} a={a} zonesOf={zonesOf} />) : <span className="text-xs text-red-600">{t('Aucun rôle')}</span>}
+                      {u.assignments.length ? u.assignments.map((a) => <AssignmentChip key={a.id} a={a} placesOf={placesOf} />) : <span className="text-xs text-red-600">{t('Aucun rôle')}</span>}
                     </div>
                   </div>
                   <div className="w-48 text-xs text-slate-500">

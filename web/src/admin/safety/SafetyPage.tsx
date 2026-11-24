@@ -1,36 +1,162 @@
 /**
- * Compteur "X jours sans accident" : déclaration d'un accident (remise à zéro),
- * correction de la date et du record, affichage sur les écrans.
- * Modification : Administrateur et Validateur.
+ * Compteurs « X jours sans accident » : un compteur général pour l'entité et,
+ * au besoin, un compteur par area, zone ou emplacement exact. Chaque écran
+ * affiche le compteur du lieu le plus précis qui le concerne.
+ *
+ * Pour chaque compteur : déclaration d'un accident (remise à zéro), correction
+ * de la date et du record, affichage sur les écrans. Un responsable limité à
+ * certains lieux ne modifie que les compteurs de ses lieux.
  */
-import { useEffect, useState } from 'react';
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
-import { fieldErrors, safetySchema, type SafetyDto } from '@baladna/shared';
+import { useCallback, useEffect, useState } from 'react';
+import { Layers, MapPin, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { buildPlacesIndex, fieldErrors, safetySchema, type PlaceKind, type SafetyDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { toDateInput } from '../announcements/formState';
+import { useAccess } from '../auth';
 import { useOrg } from '../org';
+import { usePlaces } from '../realtime';
 import { useT } from '../i18n';
 import { Alert, Button, Card, Field, Spinner, inputClass } from '../ui';
 
+type Message = { kind: 'success' | 'error'; text: string } | null;
+
 export function SafetyPage() {
-  const { t, fmtDate } = useT();
+  const { t } = useT();
   const { org, can } = useOrg();
-  const editable = can('safety.manage');
-  const [safety, setSafety] = useState<SafetyDto | null>(null);
-  const [form, setForm] = useState({ lastAccidentAt: '', recordDays: '0', visible: true });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const access = useAccess();
+  const { places } = usePlaces();
+  const [counters, setCounters] = useState<SafetyDto[] | null>(null);
+  const [message, setMessage] = useState<Message>(null);
+  const [newPlace, setNewPlace] = useState('');
 
-  const apply = (s: SafetyDto) => {
-    setSafety(s);
-    setForm({ lastAccidentAt: toDateInput(s.lastAccidentAt), recordDays: String(s.recordDays), visible: s.visible });
+  const load = useCallback(() => {
+    api<SafetyDto[]>('/safety')
+      .then(setCounters)
+      .catch((e) => setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Chargement impossible') }));
+  }, [t]);
+  useEffect(load, [load]);
+
+  if (places) access.withPlaces(buildPlacesIndex(places.zones, places.locations));
+
+  /** Nom lisible d'un lieu : « Area », « Area › Zone », « Zone › Emplacement ». */
+  const placeName = (c: Pick<SafetyDto, 'placeKind' | 'placeId'>) => {
+    if (c.placeKind === 'ENTITY') return t('Toute l’entité ({name})', { name: org.name });
+    if (!places) return '…';
+    const areaName = (id?: string) => places.areas.find((a) => a.id === id)?.name ?? '?';
+    const zone = (id?: string | null) => places.zones.find((z) => z.id === id);
+    if (c.placeKind === 'area') return areaName(c.placeId ?? '');
+    if (c.placeKind === 'zone') return `${areaName(zone(c.placeId)?.areaId)} › ${zone(c.placeId)?.name ?? '?'}`;
+    const loc = places.locations.find((l) => l.id === c.placeId);
+    return `${zone(loc?.zoneId)?.name ?? '?'} › ${loc?.name ?? '?'}`;
   };
-  useEffect(() => {
-    api<SafetyDto>('/safety').then(apply).catch(() => undefined);
-  }, []);
 
-  async function save() {
+  // Lieux sans compteur, que l'utilisateur peut gérer : « area:<id> », « zone:<id> », « location:<id> ».
+  const taken = new Set((counters ?? []).map((c) => `${c.placeKind}:${c.placeId}`));
+  const usable = (kind: PlaceKind, id: string) => !taken.has(`${kind}:${id}`) && access.coversPlace('safety.manage', org.id, kind, id);
+
+  async function addCounter() {
+    const [placeKind, placeId] = newPlace.split(':');
+    if (!placeKind || !placeId) return;
+    try {
+      await api('/safety', { method: 'POST', body: { placeKind, placeId } });
+      setNewPlace('');
+      setMessage({ kind: 'success', text: t('Compteur ajouté : il part d’aujourd’hui (0 jour). Corrigez la date du dernier accident si besoin.') });
+      load();
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Ajout impossible') });
+    }
+  }
+
+  if (!counters) return <Spinner />;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">
+          {t('Jours sans accident')} · {org.name}
+        </h1>
+        <p className="text-sm text-slate-500">
+          {t('Chaque écran affiche le compteur du lieu le plus précis qui le concerne (emplacement, zone, puis area), sinon le compteur général de l’entité. Les compteurs augmentent automatiquement chaque jour à minuit.')}
+        </p>
+      </div>
+      {message && (
+        <Alert kind={message.kind} onClose={() => setMessage(null)}>
+          {message.text}
+        </Alert>
+      )}
+
+      {counters.map((c) => (
+        <CounterCard key={c.id} counter={c} name={placeName(c)} onChanged={load} onMessage={setMessage} />
+      ))}
+
+      {can('safety.manage') && places && (
+        <Card title={t('Ajouter un compteur pour un lieu')}>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label={t('Lieu')} className="min-w-72 flex-1" hint={t('Area, zone ou emplacement exact qui aura son propre compteur')}>
+              <select value={newPlace} onChange={(e) => setNewPlace(e.target.value)} className={inputClass()}>
+                <option value="">{t('— Choisir un lieu —')}</option>
+                {places.areas.map((a) => (
+                  <optgroup key={a.id} label={a.name}>
+                    {usable('area', a.id) && <option value={`area:${a.id}`}>{t('{name} (toute l’area)', { name: a.name })}</option>}
+                    {places.zones
+                      .filter((z) => z.areaId === a.id)
+                      .flatMap((z) => [
+                        usable('zone', z.id) && (
+                          <option key={z.id} value={`zone:${z.id}`}>
+                            {`${a.name} › ${z.name}`}
+                          </option>
+                        ),
+                        ...places.locations
+                          .filter((l) => l.zoneId === z.id && usable('location', l.id))
+                          .map((l) => (
+                            <option key={l.id} value={`location:${l.id}`}>
+                              {`${a.name} › ${z.name} › ${l.name}`}
+                            </option>
+                          )),
+                      ])}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Button disabled={!newPlace} onClick={() => void addCounter()}>
+              <Plus className="size-4" /> {t('Ajouter le compteur')}
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/** Un compteur : affichage, déclaration d'accident, correction. */
+function CounterCard({ counter, name, onChanged, onMessage }: { counter: SafetyDto; name: string; onChanged: () => void; onMessage: (m: Message) => void }) {
+  const { t, fmtDate } = useT();
+  const [form, setForm] = useState({ lastAccidentAt: toDateInput(counter.lastAccidentAt), recordDays: String(counter.recordDays), visible: counter.visible });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  useEffect(
+    () => setForm({ lastAccidentAt: toDateInput(counter.lastAccidentAt), recordDays: String(counter.recordDays), visible: counter.visible }),
+    [counter],
+  );
+  const general = counter.placeKind === 'ENTITY';
+  const record = Math.max(counter.recordDays, counter.currentDays);
+  const Icon = general ? ShieldCheck : counter.placeKind === 'location' ? MapPin : Layers;
+
+  async function run(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    try {
+      await action();
+      onMessage({ kind: 'success', text: success });
+      onChanged();
+    } catch (e) {
+      onMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Action impossible') });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function save() {
     const body = {
       lastAccidentAt: form.lastAccidentAt ? new Date(`${form.lastAccidentAt}T00:00`).toISOString() : '',
       recordDays: Number(form.recordDays),
@@ -42,91 +168,84 @@ export function SafetyPage() {
       return;
     }
     setErrors({});
-    setBusy(true);
-    try {
-      apply(await api<SafetyDto>('/safety', { method: 'PUT', body: parsed.data }));
-      setMessage({ kind: 'success', text: t('Compteur enregistré : les écrans se mettent à jour.') });
-    } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Enregistrement impossible' });
-    } finally {
-      setBusy(false);
-    }
+    void run(async () => {
+      await api(`/safety/${counter.id}`, { method: 'PUT', body: parsed.data });
+      setEditing(false);
+    }, t('Compteur enregistré : les écrans se mettent à jour.'));
   }
-
-  async function declareAccident() {
-    if (!window.confirm(t('Déclarer un accident aujourd’hui ? Le compteur repartira à 0 sur tous les écrans.'))) return;
-    setBusy(true);
-    try {
-      apply(await api<SafetyDto>('/safety/accident', { method: 'POST' }));
-      setMessage({ kind: 'success', text: t('Accident enregistré : le compteur est reparti à 0.') });
-    } catch (err) {
-      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Action impossible' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!safety) return <Spinner />;
-  const record = Math.max(safety.recordDays, safety.currentDays);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{t('Jours sans accident')} · {org.name}</h1>
-        <p className="text-sm text-slate-500">{t('Compteur affiché en haut de tous les écrans. Il augmente automatiquement chaque jour à minuit.')}</p>
-      </div>
-      {message && (
-        <Alert kind={message.kind} onClose={() => setMessage(null)}>
-          {message.text}
-        </Alert>
-      )}
-
-      <section className="flex flex-wrap items-center gap-8 rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 p-8 text-white shadow-lg">
-        <ShieldCheck className="size-20 shrink-0" strokeWidth={1.6} />
-        <div>
-          <div className="text-7xl font-extrabold tabular-nums">{safety.currentDays}</div>
-          <div className="text-xl font-semibold">{t('jours sans accident')}</div>
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className={`flex flex-wrap items-center gap-6 p-6 text-white ${general ? 'bg-gradient-to-br from-emerald-600 to-emerald-800' : 'bg-gradient-to-br from-teal-600 to-teal-800'}`}>
+        <Icon className="size-14 shrink-0" strokeWidth={1.6} />
+        <div className="min-w-0">
+          <div className="text-sm font-semibold tracking-wide uppercase opacity-85">{general ? t('Compteur général') : t('Compteur du lieu')}</div>
+          <div className="text-xl font-bold">{name}</div>
+        </div>
+        <div className="flex items-baseline gap-2">
+          <span className="text-6xl font-extrabold tabular-nums">{counter.currentDays}</span>
+          <span className="text-lg font-semibold">{t('jours sans accident')}</span>
         </div>
         <div className="ms-auto text-end">
-          <div className="text-sm tracking-wide uppercase opacity-80">{t('Record')}</div>
-          <div className="text-4xl font-extrabold tabular-nums">{record}</div>
-          <div className="mt-2 text-sm opacity-80">{t('Dernier accident : {date}', { date: fmtDate(safety.lastAccidentAt, { dateStyle: 'long' }) })}</div>
-          {!safety.visible && <div className="mt-2 rounded bg-black/25 px-2 py-0.5 text-xs">{t('Masqué sur les écrans')}</div>}
+          <div className="text-xs tracking-wide uppercase opacity-80">{t('Record')}</div>
+          <div className="text-3xl font-extrabold tabular-nums">{record}</div>
+          <div className="mt-1 text-xs opacity-80">{t('Dernier accident : {date}', { date: fmtDate(counter.lastAccidentAt, { dateStyle: 'long' }) })}</div>
+          {!counter.visible && <div className="mt-1 rounded bg-black/25 px-2 py-0.5 text-xs">{t('Masqué sur les écrans')}</div>}
         </div>
-      </section>
+      </div>
 
-      {editable ? (
-        <>
-          <Card title={t('Déclarer un accident')}>
-            <p className="mb-4 text-sm text-slate-600">
-              {t('Remet le compteur à 0 à partir d’aujourd’hui. Si la série en cours dépassait le record, le record est mis à jour.')}
-            </p>
-            <Button variant="danger" loading={busy} onClick={() => void declareAccident()}>
+      {counter.canManage ? (
+        <div className="space-y-4 p-5">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={() =>
+                window.confirm(t('Déclarer un accident aujourd’hui pour « {name} » ? Ce compteur repartira à 0.', { name })) &&
+                void run(() => api(`/safety/${counter.id}/accident`, { method: 'POST' }), t('Accident enregistré : le compteur est reparti à 0.'))
+              }
+            >
               <ShieldAlert className="size-4" /> {t('Déclarer un accident aujourd’hui')}
             </Button>
-          </Card>
-
-          <Card title={t('Corriger le compteur')}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('Date du dernier accident')} required error={errors.lastAccidentAt}>
-                <input type="date" value={form.lastAccidentAt} onChange={(e) => setForm({ ...form, lastAccidentAt: e.target.value })} className={inputClass(!!errors.lastAccidentAt)} />
-              </Field>
-              <Field label={t('Record (jours)')} error={errors.recordDays}>
-                <input type="number" min={0} value={form.recordDays} onChange={(e) => setForm({ ...form, recordDays: e.target.value })} className={inputClass(!!errors.recordDays)} />
-              </Field>
-            </div>
-            <label className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-700">
-              <input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} className="size-4 accent-brand" />
-              {t('Afficher le compteur sur les écrans')}
-            </label>
-            <Button className="mt-4" loading={busy} onClick={() => void save()}>
-              {t('Enregistrer')}
+            <Button variant="secondary" onClick={() => setEditing((e) => !e)}>
+              {t('Corriger le compteur')}
             </Button>
-          </Card>
-        </>
+            {!general && (
+              <Button
+                variant="ghost"
+                className="text-red-600 hover:bg-red-50"
+                onClick={() =>
+                  window.confirm(t('Supprimer le compteur de « {name} » ? Ses écrans afficheront le compteur du lieu au-dessus.', { name })) &&
+                  void run(() => api(`/safety/${counter.id}`, { method: 'DELETE' }), t('Compteur supprimé.'))
+                }
+              >
+                <Trash2 className="size-4" /> {t('Supprimer')}
+              </Button>
+            )}
+          </div>
+          {editing && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t('Date du dernier accident')} required error={errors.lastAccidentAt}>
+                  <input type="date" value={form.lastAccidentAt} onChange={(e) => setForm({ ...form, lastAccidentAt: e.target.value })} className={inputClass(!!errors.lastAccidentAt)} />
+                </Field>
+                <Field label={t('Record (jours)')} error={errors.recordDays}>
+                  <input type="number" min={0} value={form.recordDays} onChange={(e) => setForm({ ...form, recordDays: e.target.value })} className={inputClass(!!errors.recordDays)} />
+                </Field>
+              </div>
+              <label className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-700">
+                <input type="checkbox" checked={form.visible} onChange={(e) => setForm({ ...form, visible: e.target.checked })} className="size-4 accent-brand" />
+                {t('Afficher le compteur sur les écrans')}
+              </label>
+              <Button className="mt-4" loading={busy} onClick={save}>
+                {t('Enregistrer')}
+              </Button>
+            </div>
+          )}
+        </div>
       ) : (
-        <Alert kind="info">{t('Votre rôle ne permet pas de modifier le compteur.')}</Alert>
+        <p className="p-5 text-sm text-slate-500">{t('Votre rôle ne permet pas de modifier ce compteur.')}</p>
       )}
-    </div>
+    </section>
   );
 }

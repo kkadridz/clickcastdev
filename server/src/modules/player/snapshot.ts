@@ -14,6 +14,8 @@
  */
 import {
   LANGUAGES,
+  parsePlaces,
+  placesMatchScreen,
   NOMINATION_REASONS,
   type Language,
   type NominationReason,
@@ -25,8 +27,9 @@ import {
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { toPlayerAlert } from '../alerts/routes';
+import { placesMatch } from '../access/targeting';
 import { mediaUrl, toPlayerContent } from '../contents/mapper';
-import { getSafety } from '../safety/routes';
+import { safetyFor } from '../safety/routes';
 
 const LOOKAHEAD_DAYS = 7;
 /** Proverbes envoyés à chaque écran (tirés au hasard parmi les actifs). */
@@ -34,12 +37,16 @@ const PROVERBS_PER_SNAPSHOT = 80;
 
 const asLanguage = (v: string): Language => (LANGUAGES.includes(v as Language) ? (v as Language) : 'fr');
 
-/** Proverbes et idées du jour de l'entité, selon ses réglages (null si rien à afficher). */
-async function inspirationFor(orgId: string, now: Date): Promise<PlayerInspiration | null> {
+/**
+ * Proverbes et idées du jour pour un écran, selon les réglages de l'entité (null si rien à afficher) :
+ * proverbes seulement sur les lieux choisis pour eux, idées selon les lieux de chacune.
+ */
+async function inspirationFor(orgId: string, now: Date, place: ScreenPlace | 'ALL'): Promise<PlayerInspiration | null> {
   const s = await prisma.inspirationSettings.findUnique({ where: { organizationId: orgId } });
   if (!s || (!s.proverbsEnabled && !s.ideasEnabled)) return null;
-  const [proverbIds, ideas] = await Promise.all([
-    s.proverbsEnabled ? prisma.proverb.findMany({ where: { organizationId: orgId, active: true }, select: { id: true } }) : Promise.resolve([]),
+  const proverbsHere = s.proverbsEnabled && placesMatchScreen(parsePlaces(s.proverbPlaces), place);
+  const [proverbIds, allIdeas] = await Promise.all([
+    proverbsHere ? prisma.proverb.findMany({ where: { organizationId: orgId, active: true }, select: { id: true } }) : Promise.resolve([]),
     s.ideasEnabled
       ? prisma.dailyIdea.findMany({
           where: {
@@ -51,6 +58,7 @@ async function inspirationFor(orgId: string, now: Date): Promise<PlayerInspirati
         })
       : Promise.resolve([]),
   ]);
+  const ideas = allIdeas.filter((i) => placesMatchScreen(parsePlaces(i.places), place));
   // Tirage au hasard : chaque écran voit des proverbes variés.
   const picked = proverbIds
     .map((p) => p.id)
@@ -72,13 +80,13 @@ async function inspirationFor(orgId: string, now: Date): Promise<PlayerInspirati
   };
 }
 
-/** Lauréats « employé du mois » à afficher en ce moment. */
-async function employeesOfMonthFor(orgId: string, now: Date): Promise<PlayerEmployeeOfMonth[]> {
+/** Lauréats « employé du mois » à afficher en ce moment sur cet écran (selon leurs lieux d'affichage). */
+async function employeesOfMonthFor(orgId: string, now: Date, place: ScreenPlace | 'ALL'): Promise<PlayerEmployeeOfMonth[]> {
   const rows = await prisma.employeeNomination.findMany({
     where: { organizationId: orgId, status: 'SELECTED', displayFrom: { lte: now }, displayUntil: { gte: now } },
     orderBy: [{ month: 'desc' }, { decidedAt: 'asc' }],
   });
-  return rows.map((r) => ({
+  return rows.filter((r) => placesMatchScreen(parsePlaces(r.displayPlaces), place)).map((r) => ({
     id: r.id,
     month: r.month,
     fullName: r.fullName,
@@ -91,10 +99,27 @@ async function employeesOfMonthFor(orgId: string, now: Date): Promise<PlayerEmpl
 }
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
+/** Lieu d'un écran (ou d'une prévisualisation) : area, zone et emplacement exact ; listes vides = aucun lieu. */
+export interface ScreenPlace {
+  areaIds: string[];
+  zoneIds: string[];
+  locationIds: string[];
+}
+
+/** Lieu d'un écran : sa zone, l'area de cette zone et son emplacement exact. */
+export async function placeOfScreen(screen: { zoneId: string | null; locationId: string | null }): Promise<ScreenPlace> {
+  const zone = screen.zoneId ? await prisma.zone.findUnique({ where: { id: screen.zoneId }, select: { areaId: true } }) : null;
+  return {
+    areaIds: zone ? [zone.areaId] : [],
+    zoneIds: screen.zoneId ? [screen.zoneId] : [],
+    locationIds: screen.locationId ? [screen.locationId] : [],
+  };
+}
+
 export interface SnapshotOptions {
   organizationId: string;
-  /** Zone de l'écran ; null = écran sans zone ; 'ALL' = toutes les zones (prévisualisation). */
-  zoneId: string | null | 'ALL';
+  /** Lieu de l'écran ; 'ALL' = tous les lieux (prévisualisation de toute l'entité). */
+  place: ScreenPlace | 'ALL';
   /** Prévisualisation : inclure aussi les contenus en attente de validation. */
   includePending?: boolean;
   /** Planning de veille de l'écran (le sien, sinon celui de sa zone) ; null = toujours allumé. */
@@ -108,23 +133,33 @@ export async function effectiveScheduleId(screen: { sleepScheduleId: string | nu
   return (await prisma.zone.findUnique({ where: { id: screen.zoneId }, select: { sleepScheduleId: true } }))?.sleepScheduleId ?? null;
 }
 
-/** Condition « diffusé sur cet écran » (contenus et bandeau ont la même structure de ciblage). */
-function targeting(orgId: string, zoneId: string | null | 'ALL') {
+/**
+ * Condition « diffusé sur cet écran » (contenus et bandeau ont la même structure de ciblage) :
+ * toute l'entité, ou « certains lieux » visant l'area, la zone ou l'emplacement exact de l'écran.
+ */
+function targeting(orgId: string, place: ScreenPlace | 'ALL') {
   const own: Array<Record<string, unknown>> =
-    zoneId === 'ALL'
+    place === 'ALL'
       ? [{ organizationId: orgId }]
       : [
           { organizationId: orgId, targetMode: 'ENTITY' },
-          ...(zoneId ? [{ organizationId: orgId, targetMode: 'ZONES', zones: { some: { zoneId } } }] : []),
+          ...placesMatch(place.areaIds, place.zoneIds, place.locationIds).map((m) => ({ organizationId: orgId, targetMode: 'ZONES', ...m })),
           { organizationId: orgId, targetMode: 'GROUP' },
         ];
   return { OR: [...own, { targetMode: 'GROUP', organizations: { some: { organizationId: orgId } } }] };
 }
 
-/** Alerte urgente en cours pour cet écran (la plus récente). */
-export async function activeAlertFor(orgId: string, zoneId: string | null | 'ALL'): Promise<PlayerAlert | null> {
+/** Alerte urgente en cours pour cet écran (la plus récente) : toute l'entité ou un de ses lieux. */
+export async function activeAlertFor(orgId: string, place: ScreenPlace | 'ALL'): Promise<PlayerAlert | null> {
   const zoneFilter: Prisma.EmergencyAlertWhereInput =
-    zoneId === 'ALL' ? {} : { OR: [{ zones: { none: {} } }, ...(zoneId ? [{ zones: { some: { zoneId } } }] : [])] };
+    place === 'ALL'
+      ? {}
+      : {
+          OR: [
+            { areas: { none: {} }, zones: { none: {} }, locations: { none: {} } },
+            ...placesMatch(place.areaIds, place.zoneIds, place.locationIds),
+          ],
+        };
   const a = await prisma.emergencyAlert.findFirst({
     where: { organizationId: orgId, status: 'ACTIVE', ...zoneFilter },
     orderBy: { activatedAt: 'desc' },
@@ -132,10 +167,10 @@ export async function activeAlertFor(orgId: string, zoneId: string | null | 'ALL
   return a ? toPlayerAlert(a) : null;
 }
 
-export async function buildSnapshot({ organizationId, zoneId, includePending = false, sleepScheduleId = null }: SnapshotOptions): Promise<PlayerSnapshot> {
+export async function buildSnapshot({ organizationId, place, includePending = false, sleepScheduleId = null }: SnapshotOptions): Promise<PlayerSnapshot> {
   const now = new Date();
   const horizon = new Date(now.getTime() + LOOKAHEAD_DAYS * 24 * 3600 * 1000);
-  const target = targeting(organizationId, zoneId);
+  const target = targeting(organizationId, place);
 
   const [contents, ticker, alert, safety, rules] = await Promise.all([
     prisma.content.findMany({
@@ -164,14 +199,14 @@ export async function buildSnapshot({ organizationId, zoneId, includePending = f
       // Les messages de l'entité d'abord (dans leur ordre), puis les messages de groupe.
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     }),
-    activeAlertFor(organizationId, zoneId),
-    getSafety(organizationId),
+    activeAlertFor(organizationId, place),
+    safetyFor(organizationId, place),
     sleepScheduleId
       ? prisma.sleepRule.findMany({ where: { scheduleId: sleepScheduleId }, orderBy: [{ dayOfWeek: 'asc' }, { onTime: 'asc' }] })
       : Promise.resolve(null),
   ]);
 
-  const [inspiration, employeesOfMonth] = await Promise.all([inspirationFor(organizationId, now), employeesOfMonthFor(organizationId, now)]);
+  const [inspiration, employeesOfMonth] = await Promise.all([inspirationFor(organizationId, now, place), employeesOfMonthFor(organizationId, now, place)]);
 
   return {
     generatedAt: now.toISOString(),

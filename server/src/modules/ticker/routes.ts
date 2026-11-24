@@ -24,7 +24,9 @@ import { requireAuth } from '../auth/session';
 
 const include = {
   createdBy: { select: { id: true, name: true } },
+  areas: { select: { areaId: true } },
   zones: { select: { zoneId: true } },
+  locations: { select: { locationId: true } },
   organizations: { select: { organizationId: true } },
 } satisfies Prisma.TickerMessageInclude;
 type Row = Prisma.TickerMessageGetPayload<{ include: typeof include }>;

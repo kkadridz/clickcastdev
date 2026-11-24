@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { ADMIN_EVENTS, type AlertDto, type ZoneDto } from '@baladna/shared';
+import { ADMIN_EVENTS, type AlertDto, type PlacesDto, type ZoneDto } from '@baladna/shared';
 import { api } from '../lib/api';
 
 let socket: Socket | null = null;
@@ -42,6 +42,22 @@ export function useActiveAlerts() {
 }
 
 /** Zones de l'entité courante (rechargeable). */
+/** Tous les lieux de l'entité : areas, zones et emplacements exacts. */
+export function usePlaces() {
+  const [places, setPlaces] = useState<PlacesDto | null>(null);
+  const reload = useCallback(
+    () =>
+      api<PlacesDto>('/places')
+        .then(setPlaces)
+        .catch(() => setPlaces({ areas: [], zones: [], locations: [] })),
+    [],
+  );
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { places, setPlaces, reload };
+}
+
 export function useZones() {
   const [zones, setZones] = useState<ZoneDto[] | null>(null);
   const reload = useCallback(

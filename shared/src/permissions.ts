@@ -183,60 +183,214 @@ export interface GrantDto {
   roleName: string;
   /** null = toutes les entités */
   organizationId: string | null;
+  /** true = tous les lieux de l'entité ; sinon seulement les areas / zones / emplacements listés */
   allZones: boolean;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   permissions: Permission[];
 }
 
-/** Ciblage d'un contenu : toute l'entité, certaines zones, ou plusieurs entités (groupe). */
+/**
+ * Ciblage d'un contenu : toute l'entité, certains lieux (mode « ZONES » : areas,
+ * zones et/ou emplacements exacts), ou plusieurs entités (groupe).
+ */
 export const TARGET_MODES = ['ENTITY', 'ZONES', 'GROUP'] as const;
 export type TargetMode = (typeof TARGET_MODES)[number];
-export interface Target {
+
+/** Ensemble de lieux : areas, zones et emplacements exacts. */
+export interface PlaceSet {
+  areaIds: string[];
+  zoneIds: string[];
+  locationIds: string[];
+}
+
+export interface Target extends PlaceSet {
   organizationId: string;
   targetMode: TargetMode;
-  zoneIds: string[];
   organizationIds: string[];
 }
 
-/** Zones accessibles : toutes, une liste, ou aucune (null). */
-export type ZoneScope = 'ALL' | string[] | null;
+/** Lieux de l'entité : qui contient quoi (Area → Zone → Emplacement exact). */
+export interface PlacesIndex {
+  zonesOfArea: Record<string, string[]>;
+  areaOfZone: Record<string, string>;
+  locationsOfZone: Record<string, string[]>;
+  zoneOfLocation: Record<string, string>;
+}
+
+/** Construit l'index à partir des zones et emplacements de l'entité. */
+export function buildPlacesIndex(zones: Array<{ id: string; areaId: string }>, locations: Array<{ id: string; zoneId: string }>): PlacesIndex {
+  const index: PlacesIndex = { zonesOfArea: {}, areaOfZone: {}, locationsOfZone: {}, zoneOfLocation: {} };
+  for (const z of zones) {
+    (index.zonesOfArea[z.areaId] ??= []).push(z.id);
+    index.areaOfZone[z.id] = z.areaId;
+  }
+  for (const l of locations) {
+    (index.locationsOfZone[l.zoneId] ??= []).push(l.id);
+    index.zoneOfLocation[l.id] = l.zoneId;
+  }
+  return index;
+}
+
+/** Zones concernées par un ensemble de lieux (une area → ses zones, un emplacement → sa zone). */
+export function targetZones(target: PlaceSet, places: PlacesIndex | null): string[] {
+  const zones = new Set(target.zoneIds);
+  for (const a of target.areaIds ?? []) for (const z of places?.zonesOfArea[a] ?? []) zones.add(z);
+  for (const l of target.locationIds ?? []) {
+    const z = places?.zoneOfLocation[l];
+    if (z) zones.add(z);
+  }
+  return [...zones];
+}
+
+export type PlaceKind = 'area' | 'zone' | 'location';
+export const emptyPlaces = (): PlaceSet => ({ areaIds: [], zoneIds: [], locationIds: [] });
+/** Ensemble vide = toute l'entité. */
+export const isEmptyPlaces = (p: PlaceSet) => p.areaIds.length + p.zoneIds.length + p.locationIds.length === 0;
+
+/** Lieux enregistrés en texte JSON (proverbes, idées, employé du mois) ; vide ou invalide = toute l'entité. */
+export function parsePlaces(text: string | null | undefined): PlaceSet {
+  if (!text) return emptyPlaces();
+  try {
+    const v = JSON.parse(text) as Partial<PlaceSet>;
+    const ids = (x: unknown) => (Array.isArray(x) ? x.filter((i): i is string => typeof i === 'string') : []);
+    return { areaIds: ids(v.areaIds), zoneIds: ids(v.zoneIds), locationIds: ids(v.locationIds) };
+  } catch {
+    return emptyPlaces();
+  }
+}
+export const serializePlaces = (p: PlaceSet) => (isEmptyPlaces(p) ? '' : JSON.stringify({ areaIds: p.areaIds, zoneIds: p.zoneIds, locationIds: p.locationIds }));
+
+/**
+ * Un contenu destiné à « set » passe-t-il sur un écran situé en « screen » (son area, sa zone,
+ * son emplacement) ? Ensemble vide = toute l'entité ; screen = 'ALL' : prévisualisation de tout.
+ */
+export function placesMatchScreen(set: PlaceSet, screen: PlaceSet | 'ALL'): boolean {
+  if (isEmptyPlaces(set) || screen === 'ALL') return true;
+  return (
+    set.areaIds.some((a) => screen.areaIds.includes(a)) ||
+    set.zoneIds.some((z) => screen.zoneIds.includes(z)) ||
+    set.locationIds.some((l) => screen.locationIds.includes(l))
+  );
+}
+
+/** Périmètre d'un privilège : tous les lieux, certains lieux, ou aucun (null). */
+export type PlaceScope = 'ALL' | PlaceSet | null;
 
 export class Access {
+  /** Lieux de l'entité courante (nécessaire dès qu'un périmètre ou un ciblage porte sur des lieux). */
+  places: PlacesIndex | null = null;
+
   constructor(public readonly grants: GrantDto[]) {}
+
+  /** Renseigne les lieux de l'entité. */
+  withPlaces(places: PlacesIndex | null): this {
+    this.places = places;
+    return this;
+  }
 
   private matching(perm: Permission, orgId: string) {
     return this.grants.filter((g) => g.permissions.includes(perm) && (g.organizationId === null || g.organizationId === orgId));
   }
 
-  /** A le privilège dans cette entité (sur au moins une zone). */
+  /** A le privilège dans cette entité (sur au moins un lieu). */
   can(perm: Permission, orgId: string): boolean {
     return this.matching(perm, orgId).length > 0;
   }
 
-  /** A le privilège dans TOUTES les entités (attribution « toutes les entités », toutes zones). */
+  /** A le privilège dans TOUTES les entités (attribution « toutes les entités », tous lieux). */
   canGlobally(perm: Permission): boolean {
     return this.grants.some((g) => g.organizationId === null && g.allZones && g.permissions.includes(perm));
   }
 
-  /** Zones de l'entité où le privilège s'applique. */
-  zoneScope(perm: Permission, orgId: string): ZoneScope {
+  /** Lieux de l'entité où le privilège s'applique. */
+  placeScope(perm: Permission, orgId: string): PlaceScope {
     const grants = this.matching(perm, orgId);
     if (grants.length === 0) return null;
     if (grants.some((g) => g.allZones)) return 'ALL';
-    return [...new Set(grants.flatMap((g) => g.zoneIds))];
+    const set = emptyPlaces();
+    for (const g of grants) {
+      set.areaIds.push(...g.areaIds);
+      set.zoneIds.push(...g.zoneIds);
+      set.locationIds.push(...g.locationIds);
+    }
+    return { areaIds: [...new Set(set.areaIds)], zoneIds: [...new Set(set.zoneIds)], locationIds: [...new Set(set.locationIds)] };
   }
 
-  /** A le privilège sur toute l'entité (toutes les zones). */
+  /** A le privilège sur toute l'entité (tous les lieux). */
   canWholeOrg(perm: Permission, orgId: string): boolean {
-    return this.zoneScope(perm, orgId) === 'ALL';
+    return this.placeScope(perm, orgId) === 'ALL';
+  }
+
+  /**
+   * Un lieu est-il entièrement dans le périmètre ?
+   *  - area : donnée dans le périmètre, ou toutes ses zones le sont ;
+   *  - zone : donnée, ou son area l'est ;
+   *  - emplacement : donné, ou sa zone l'est.
+   */
+  private covered(scope: PlaceScope, kind: PlaceKind, id: string): boolean {
+    if (scope === 'ALL') return true;
+    if (scope === null) return false;
+    const idx = this.places;
+    if (kind === 'location') return scope.locationIds.includes(id) || (!!idx?.zoneOfLocation[id] && this.covered(scope, 'zone', idx.zoneOfLocation[id]));
+    if (kind === 'zone') return scope.zoneIds.includes(id) || (!!idx?.areaOfZone[id] && scope.areaIds.includes(idx.areaOfZone[id]));
+    if (scope.areaIds.includes(id)) return true;
+    const zones = idx?.zonesOfArea[id] ?? [];
+    return zones.length > 0 && zones.every((z) => this.covered(scope, 'zone', z));
+  }
+
+  /** Un lieu touche-t-il le périmètre (lui-même, un lieu qu'il contient, ou un lieu qui le contient) ? */
+  private overlaps(scope: PlaceScope, kind: PlaceKind, id: string): boolean {
+    if (this.covered(scope, kind, id)) return true;
+    if (scope === null || scope === 'ALL') return scope === 'ALL';
+    const idx = this.places;
+    if (kind === 'zone') return (idx?.locationsOfZone[id] ?? []).some((l) => scope.locationIds.includes(l));
+    if (kind === 'area') return (idx?.zonesOfArea[id] ?? []).some((z) => this.overlaps(scope, 'zone', z));
+    return false;
+  }
+
+  /** Le privilège s'applique-t-il entièrement à ce lieu ? (pour activer une case dans un arbre de lieux) */
+  coversPlace(perm: Permission, orgId: string, kind: PlaceKind, id: string): boolean {
+    return this.covered(this.placeScope(perm, orgId), kind, id);
+  }
+
+  /** Le privilège s'applique-t-il à tous ces lieux ? (ensemble vide = toute l'entité) */
+  coversPlaces(perm: Permission, orgId: string, set: PlaceSet): boolean {
+    const scope = this.placeScope(perm, orgId);
+    if (scope === 'ALL') return true;
+    if (scope === null || isEmptyPlaces(set)) return false;
+    return (
+      set.areaIds.every((a) => this.covered(scope, 'area', a)) &&
+      set.zoneIds.every((z) => this.covered(scope, 'zone', z)) &&
+      set.locationIds.every((l) => this.covered(scope, 'location', l))
+    );
+  }
+
+  /** Le privilège touche-t-il au moins un de ces lieux ? (ensemble vide = toute l'entité : oui) */
+  overlapsPlaces(perm: Permission, orgId: string, set: PlaceSet): boolean {
+    const scope = this.placeScope(perm, orgId);
+    if (scope === null) return false;
+    if (scope === 'ALL' || isEmptyPlaces(set)) return true;
+    return (
+      set.areaIds.some((a) => this.overlaps(scope, 'area', a)) ||
+      set.zoneIds.some((z) => this.overlaps(scope, 'zone', z)) ||
+      set.locationIds.some((l) => this.overlaps(scope, 'location', l))
+    );
+  }
+
+  /** Un écran (sa zone et son emplacement exact) est-il dans le périmètre ? Sans zone : toute l'entité requise. */
+  coversScreen(perm: Permission, orgId: string, screen: { zoneId: string | null; locationId: string | null }): boolean {
+    const scope = this.placeScope(perm, orgId);
+    if (scope === 'ALL') return true;
+    if (scope === null || !screen.zoneId) return false;
+    return screen.locationId ? this.covered(scope, 'location', screen.locationId) : this.covered(scope, 'zone', screen.zoneId);
   }
 
   /** Peut agir (créer, modifier, valider…) sur un contenu ayant ce ciblage. */
   canActOn(perm: Permission, target: Target): boolean {
-    const scope = this.zoneScope(perm, target.organizationId);
-    if (scope === null) return false;
-    if (target.targetMode === 'ZONES') return scope === 'ALL' || target.zoneIds.every((z) => scope.includes(z));
-    if (target.targetMode === 'ENTITY') return scope === 'ALL';
+    if (target.targetMode === 'ZONES') return this.coversPlaces(perm, target.organizationId, target);
+    if (target.targetMode === 'ENTITY') return this.canWholeOrg(perm, target.organizationId);
     // Message de groupe : privilège "groupe" + droit complet dans chaque entité visée.
     return (
       this.can('content.group', target.organizationId) &&
@@ -245,11 +399,10 @@ export class Access {
   }
 
   /** Peut voir un contenu diffusé dans cette entité (dont ceux qui passent sur ses écrans). */
-  canSee(perm: Permission, orgId: string, target: Pick<Target, 'targetMode' | 'zoneIds'>): boolean {
-    const scope = this.zoneScope(perm, orgId);
-    if (scope === null) return false;
-    if (scope === 'ALL' || target.targetMode !== 'ZONES') return true;
-    return target.zoneIds.some((z) => scope.includes(z));
+  canSee(perm: Permission, orgId: string, target: Pick<Target, 'targetMode' | 'areaIds' | 'zoneIds' | 'locationIds'>): boolean {
+    if (!this.can(perm, orgId)) return false;
+    if (target.targetMode !== 'ZONES') return true;
+    return this.overlapsPlaces(perm, orgId, target);
   }
 
   /** Entités où l'utilisateur a au moins un droit ('ALL' = toutes). */

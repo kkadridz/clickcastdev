@@ -35,13 +35,19 @@ const optionalId = z.string().min(1).nullish().transform((v) => v ?? null);
 // ---------------------------------------------------------------------
 const targetingShape = {
   targetMode: z.enum(TARGET_MODES).default('ENTITY'),
+  /** Mode « certains lieux » : areas, zones et/ou emplacements exacts */
+  areaIds: z.array(z.string().min(1)).max(100).default([]),
   zoneIds: z.array(z.string().min(1)).max(100).default([]),
+  locationIds: z.array(z.string().min(1)).max(200).default([]),
   /** Message de groupe : autres entités visées */
   organizationIds: z.array(z.string().min(1)).max(50).default([]),
 };
-function checkTargeting(v: { targetMode: string; zoneIds: string[]; organizationIds: string[] }, ctx: z.RefinementCtx) {
-  if (v.targetMode === 'ZONES' && v.zoneIds.length === 0)
-    ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone' });
+function checkTargeting(
+  v: { targetMode: string; areaIds: string[]; zoneIds: string[]; locationIds: string[]; organizationIds: string[] },
+  ctx: z.RefinementCtx,
+) {
+  if (v.targetMode === 'ZONES' && v.areaIds.length + v.zoneIds.length + v.locationIds.length === 0)
+    ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une area, une zone ou un emplacement' });
   if (v.targetMode === 'GROUP' && v.organizationIds.length === 0)
     ctx.addIssue({ code: 'custom', path: ['organizationIds'], message: 'Choisissez au moins une autre entité' });
 }
@@ -195,8 +201,9 @@ export const PAIRING_CODE_LENGTH = 6;
 
 const screenFields = {
   name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
-  location: optionalText(60),
   zoneId: optionalId,
+  /** Emplacement exact (dans la zone choisie). */
+  locationId: optionalId,
   /** Planning propre à l'écran ; null = celui de sa zone. */
   sleepScheduleId: optionalId,
 };
@@ -212,7 +219,18 @@ export const pairScreenSchema = z.object({
 });
 export type PairScreenInput = z.input<typeof pairScreenSchema>;
 
+export const areaSchema = z.object({
+  name: z.string().trim().min(1, 'Nom obligatoire').max(40, '40 caractères maximum'),
+  description: optionalText(120),
+});
+
+export const exactLocationSchema = z.object({
+  zoneId: z.string().min(1, 'Choisissez une zone'),
+  name: z.string().trim().min(1, 'Nom obligatoire').max(60, '60 caractères maximum'),
+});
+
 export const zoneSchema = z.object({
+  areaId: z.string().min(1, 'Choisissez une area'),
   name: z.string().trim().min(1, 'Nom obligatoire').max(40, '40 caractères maximum'),
   description: optionalText(120),
   sleepScheduleId: optionalId,
@@ -249,14 +267,17 @@ export const assignmentInputSchema = z
   .object({
     roleId: z.string().min(1, 'Choisissez un rôle'),
     organizationId: z.string().min(1).nullable(),
+    /** false : seulement les lieux choisis (areas, zones, emplacements exacts) */
     allZones: z.boolean().default(true),
+    areaIds: z.array(z.string().min(1)).max(100).default([]),
     zoneIds: z.array(z.string().min(1)).max(100).default([]),
+    locationIds: z.array(z.string().min(1)).max(200).default([]),
   })
   .superRefine((v, ctx) => {
-    if (!v.allZones && v.zoneIds.length === 0)
-      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une zone' });
+    if (!v.allZones && v.areaIds.length + v.zoneIds.length + v.locationIds.length === 0)
+      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez au moins une area, une zone ou un emplacement' });
     if (!v.organizationId && !v.allZones)
-      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez une entité pour limiter à certaines zones' });
+      ctx.addIssue({ code: 'custom', path: ['zoneIds'], message: 'Choisissez une entité pour limiter à certains lieux' });
   });
 export type AssignmentInput = z.input<typeof assignmentInputSchema>;
 
@@ -321,10 +342,18 @@ export const safetySchema = z.object({
   visible: z.boolean(),
 });
 
+/** Nouveau compteur pour un lieu (area, zone ou emplacement exact). */
+export const safetyCounterCreateSchema = z.object({
+  placeKind: z.enum(['area', 'zone', 'location']),
+  placeId: z.string().min(1, 'Choisissez un lieu'),
+});
+
 export const alertSchema = z.object({
   level: z.enum(ALERT_LEVELS),
-  /** Zones visées ; vide = toute l'entité */
+  /** Lieux visés (areas, zones, emplacements exacts) ; tout vide = toute l'entité */
+  areaIds: z.array(z.string().min(1)).max(100).default([]),
   zoneIds: z.array(z.string().min(1)).max(100).default([]),
+  locationIds: z.array(z.string().min(1)).max(200).default([]),
   title: z.string().trim().min(1, 'Titre obligatoire').max(80, '80 caractères maximum'),
   message: z.string().trim().max(300, '300 caractères maximum').default(''),
   /** Son répété sur les écrans ; null = alerte silencieuse */
@@ -387,6 +416,13 @@ export const suggestionDecisionSchema = z.object({
   contentId: z.string().max(40).nullish().transform((v) => v ?? null),
 });
 
+/** Ensemble de lieux (areas, zones, emplacements exacts) ; tout vide = toute l'entité. */
+export const placeSetSchema = z.object({
+  areaIds: z.array(z.string().min(1)).max(100).default([]),
+  zoneIds: z.array(z.string().min(1)).max(100).default([]),
+  locationIds: z.array(z.string().min(1)).max(200).default([]),
+});
+
 // ---------------------------------------------------------------------
 // Proverbes et idée du jour
 // ---------------------------------------------------------------------
@@ -407,6 +443,8 @@ export const dailyIdeaSchema = z
     active: z.boolean().default(true),
     startAt: optionalDate,
     endAt: optionalDate,
+    /** Lieux où l'idée s'affiche (vide = toute l'entité). */
+    places: placeSetSchema.default({ areaIds: [], zoneIds: [], locationIds: [] }),
   })
   .superRefine((v, ctx) => {
     if (v.startAt && v.endAt && v.endAt <= v.startAt) ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'La fin doit être après le début' });
@@ -423,6 +461,8 @@ export const inspirationSettingsSchema = z.object({
   ideaEmail: z.email({ message: 'Adresse e-mail invalide' }).max(120),
   qrImageId: optionalId,
   onlineSyncEnabled: z.boolean(),
+  /** Lieux où s'affichent les proverbes (vide = toute l'entité). */
+  proverbPlaces: placeSetSchema.default({ areaIds: [], zoneIds: [], locationIds: [] }),
 });
 export type InspirationSettingsInput = z.input<typeof inspirationSettingsSchema>;
 
@@ -438,6 +478,8 @@ export const nominationSchema = z.object({
   department: z.string().trim().max(80, '80 caractères maximum').default(''),
   photoId: optionalId,
   reason: z.enum(NOMINATION_REASONS, { message: 'Choisissez un motif' }),
+  /** Lieu de travail de l'employé (vide = non précisé). */
+  workplace: placeSetSchema.default({ areaIds: [], zoneIds: [], locationIds: [] }),
   details: z.string().trim().min(10, 'Expliquez pourquoi (10 caractères minimum)').max(800, '800 caractères maximum'),
 });
 export type NominationInput = z.input<typeof nominationSchema>;
@@ -446,6 +488,8 @@ export const nominationDecisionSchema = z
   .object({
     status: z.enum(['PROPOSED', 'SELECTED', 'NOT_SELECTED']),
     note: z.string().trim().max(300, '300 caractères maximum').default(''),
+    /** Lieux où le lauréat s'affiche (vide = toute l'entité). */
+    displayPlaces: placeSetSchema.default({ areaIds: [], zoneIds: [], locationIds: [] }),
     displayFrom: optionalDate,
     displayUntil: optionalDate,
   })

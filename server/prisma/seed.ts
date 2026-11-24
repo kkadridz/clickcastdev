@@ -43,17 +43,29 @@ async function main() {
   await ensureSystemRoles();
   const roleId = async (key: string) => (await prisma.role.findUniqueOrThrow({ where: { key } })).id;
 
-  // --- Zones -----------------------------------------------------------
-  for (const [name, description] of [
-    ['Production', 'Ateliers et lignes de production'],
-    ['Cantine', 'Réfectoire'],
-    ['Entrée', 'Hall d’accueil et pointeuse'],
-    ['Bureaux', 'Bâtiment administratif'],
-  ]) {
-    await prisma.zone.create({ data: { organizationId: dz.id, name, description } });
-  }
-  const qaProduction = await prisma.zone.create({ data: { organizationId: qa.id, name: 'Production', description: 'Lignes de production (Qatar)' } });
-  await prisma.zone.create({ data: { organizationId: qa.id, name: 'Bureaux', description: 'Siège (Qatar)' } });
+  // --- Lieux : Entité → Area → Zone → Emplacement exact -----------------
+  const place = async (orgId: string, areaName: string, areaDescription: string, zones: Array<[string, string, string[]]>) => {
+    const area = await prisma.area.create({ data: { organizationId: orgId, name: areaName, description: areaDescription } });
+    const created: Record<string, string> = {};
+    for (const [name, description, locations] of zones) {
+      const zone = await prisma.zone.create({
+        data: { organizationId: orgId, areaId: area.id, name, description, locations: { create: locations.map((l) => ({ name: l })) } },
+      });
+      created[name] = zone.id;
+    }
+    return created;
+  };
+  await place(dz.id, 'Usine', 'Bâtiments de production', [
+    ['Production', 'Ateliers et lignes de production', ['Ligne 1 – Lait', 'Ligne 2 – Yaourts', 'Conditionnement']],
+    ['Entrée', 'Hall d’accueil et pointeuse', ['Hall – pointeuse']],
+  ]);
+  await place(dz.id, 'Administration', 'Bâtiment administratif et services', [
+    ['Bureaux', 'Bâtiment administratif', ['Accueil', 'Open space RH']],
+    ['Cantine', 'Réfectoire', ['Salle principale']],
+  ]);
+  const qaZones = await place(qa.id, 'Usine', 'Production (Qatar)', [['Production', 'Lignes de production (Qatar)', ['Ligne A']]]);
+  await place(qa.id, 'Siège', 'Siège (Qatar)', [['Bureaux', 'Siège (Qatar)', ['Accueil']]]);
+  const qaProduction = { id: qaZones['Production']! };
 
   // --- Comptes ---------------------------------------------------------
   const password = process.env.SEED_PASSWORD || 'Baladna@2026';

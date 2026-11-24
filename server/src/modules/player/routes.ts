@@ -18,7 +18,7 @@ import { notifyAdmins } from '../../realtime';
 import { requireAuth } from '../auth/session';
 import { isScreenIpAllowed, recordRefused } from '../screens/networks';
 import { assignPairingCode, hashToken, newToken, requireScreen } from '../screens/tokens';
-import { buildSnapshot, effectiveScheduleId } from './snapshot';
+import { buildSnapshot, effectiveScheduleId, placeOfScreen, type ScreenPlace } from './snapshot';
 
 export const playerRouter = Router();
 
@@ -69,9 +69,10 @@ playerRouter.get('/me', requireScreen, async (req, res) => {
     return;
   }
   const zone = screen.zoneId ? await prisma.zone.findUnique({ where: { id: screen.zoneId } }) : null;
+  const location = screen.locationId ? await prisma.exactLocation.findUnique({ where: { id: screen.locationId } }) : null;
   const body: PlayerMe = {
     status: 'ACTIVE',
-    screen: { id: screen.id, name: screen.name, location: screen.location, zoneName: zone?.name ?? null },
+    screen: { id: screen.id, name: screen.name, location: location?.name ?? null, zoneName: zone?.name ?? null },
   };
   res.json(body);
 });
@@ -86,11 +87,13 @@ playerRouter.get('/snapshot', requireScreen, async (req, res) => {
   await prisma.screen.update({ where: { id: screen.id }, data: { lastSeenAt: new Date() } });
   notifyAdmins();
   const sleepScheduleId = await effectiveScheduleId(screen);
-  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ organizationId: screen.organizationId, zoneId: screen.zoneId, sleepScheduleId }));
+  const place = await placeOfScreen(screen);
+  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ organizationId: screen.organizationId, place, sleepScheduleId }));
 });
 
 // --- Prévisualisation (back-office) -----------------------------------------------
-// ?org=<entité> obligatoire ; ?zone=<id> (contenu de cette zone), ?zone=none (écran sans zone)
+// ?org=<entité> obligatoire ; ?zone=<id> (contenu d'un écran de cette zone, tous emplacements confondus),
+// ?zone=area:<id> (toute une area), ?zone=loc:<id> (un emplacement exact), ?zone=none (écran sans zone)
 // ou ?zone=all (tout) ; ?pending=1 pour inclure les contenus en attente de validation.
 playerRouter.get('/preview', requireAuth, async (req, res) => {
   const org = typeof req.query.org === 'string' ? req.query.org : '';
@@ -99,7 +102,25 @@ playerRouter.get('/preview', requireAuth, async (req, res) => {
     return;
   }
   const q = typeof req.query.zone === 'string' ? req.query.zone : 'all';
-  const zone = q === 'all' ? 'ALL' : q === 'none' ? null : q;
-  const snapshot = await buildSnapshot({ organizationId: org, zoneId: zone, includePending: req.query.pending === '1' });
+  const snapshot = await buildSnapshot({ organizationId: org, place: await previewPlace(org, q), includePending: req.query.pending === '1' });
   res.set('Cache-Control', 'no-store').json(snapshot);
 });
+
+/** Lieu prévisualisé : toute l'entité, une area, une zone (tous ses emplacements), un emplacement, ou aucun. */
+async function previewPlace(orgId: string, q: string): Promise<ScreenPlace | 'ALL'> {
+  const none: ScreenPlace = { areaIds: [], zoneIds: [], locationIds: [] };
+  if (q === 'all') return 'ALL';
+  if (q === 'none') return none;
+  if (q.startsWith('area:')) {
+    const areaId = q.slice(5);
+    const zones = await prisma.zone.findMany({ where: { areaId, organizationId: orgId }, select: { id: true } });
+    const locations = await prisma.exactLocation.findMany({ where: { zone: { areaId } }, select: { id: true } });
+    return { areaIds: [areaId], zoneIds: zones.map((z) => z.id), locationIds: locations.map((l) => l.id) };
+  }
+  if (q.startsWith('loc:')) {
+    const location = await prisma.exactLocation.findFirst({ where: { id: q.slice(4), zone: { organizationId: orgId } }, include: { zone: true } });
+    return location ? { areaIds: [location.zone.areaId], zoneIds: [location.zoneId], locationIds: [location.id] } : none;
+  }
+  const zone = await prisma.zone.findFirst({ where: { id: q, organizationId: orgId }, include: { locations: { select: { id: true } } } });
+  return zone ? { areaIds: [zone.areaId], zoneIds: [zone.id], locationIds: zone.locations.map((l) => l.id) } : none;
+}

@@ -35,7 +35,9 @@ interface VideoForm {
   priority: string;
   muted: boolean;
   targetMode: TargetMode;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   organizationIds: string[];
 }
 
@@ -48,7 +50,9 @@ const newForm = (): VideoForm => ({
   priority: '0',
   muted: true,
   targetMode: 'ENTITY',
+  areaIds: [],
   zoneIds: [],
+  locationIds: [],
   organizationIds: [],
 });
 
@@ -84,7 +88,9 @@ export function VideoFormPage() {
           priority: String(c.priority),
           muted: c.muted,
           targetMode: c.targetMode,
+          areaIds: c.areaIds,
           zoneIds: c.zoneIds,
+          locationIds: c.locationIds,
           organizationIds: c.organizationIds,
         });
       })
@@ -107,7 +113,9 @@ export function VideoFormPage() {
       priority: Number(form.priority),
       muted: form.muted,
       targetMode: form.targetMode,
+      areaIds: form.areaIds,
       zoneIds: form.zoneIds,
+      locationIds: form.locationIds,
       organizationIds: form.organizationIds,
       action,
     };

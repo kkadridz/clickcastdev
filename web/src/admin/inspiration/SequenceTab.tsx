@@ -10,8 +10,11 @@ import { cn } from '../../slides/parts';
 import { useT } from '../i18n';
 import { Alert, Button, Card, Field, inputClass } from '../ui';
 import type { SaveSettings } from './InspirationPage';
+import { placesToTarget, TargetField, targetToPlaces, type TargetValue } from '../ZoneTargetField';
 
 interface Draft {
+  /** Lieux d'affichage des proverbes (toute l'entité par défaut) */
+  proverbTarget: TargetValue;
   proverbsEnabled: boolean;
   ideasEnabled: boolean;
   proverbsInRow: number;
@@ -31,6 +34,7 @@ const PRESETS: Array<{ label: string; draft: Pick<Draft, 'proverbsEnabled' | 'id
 ];
 
 const toDraft = (s: InspirationSettingsDto): Draft => ({
+  proverbTarget: placesToTarget(s.proverbPlaces),
   proverbsEnabled: s.proverbsEnabled,
   ideasEnabled: s.ideasEnabled,
   proverbsInRow: s.proverbsInRow,
@@ -60,7 +64,8 @@ export function SequenceTab({ settings, save }: { settings: InspirationSettingsD
     setSaving(true);
     setMessage(null);
     try {
-      await save(d);
+      const { proverbTarget, ...rest } = d;
+      await save({ ...rest, proverbPlaces: targetToPlaces(proverbTarget) });
       setMessage({ kind: 'success', text: t('Enchaînement enregistré : les écrans se mettent à jour.') });
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Enregistrement impossible') });
@@ -125,6 +130,17 @@ export function SequenceTab({ settings, save }: { settings: InspirationSettingsD
             <Field label={t('Idées à la suite')}>
               {numberSelect(d.ideasInRow, (n) => set({ ideasInRow: n }), 5, (n) => t('{n} idée(s)', { n }), !d.ideasEnabled)}
             </Field>
+          </div>
+          <div className="md:col-span-2">
+            <TargetField
+              value={d.proverbTarget}
+              onChange={(proverbTarget) => set({ proverbTarget })}
+              perms={['inspiration.manage']}
+              allowGroup={false}
+              legend={t('Écrans qui affichent les proverbes')}
+              disabled={!d.proverbsEnabled}
+            />
+            <p className="mt-1 text-xs text-slate-500">{t('Les idées du jour ont chacune leurs propres lieux (onglet « Idées du jour »).')}</p>
           </div>
           <Field label={t('Fréquence')} hint={t('Nombre d’annonces ou de vidéos entre deux diapositives « proverbe / idée »')}>
             {numberSelect(d.everyNContents, (n) => set({ everyNContents: n }), 10, (n) => (n === 1 ? t('Après chaque annonce') : t('Toutes les {n} annonces', { n })))}

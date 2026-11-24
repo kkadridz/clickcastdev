@@ -65,7 +65,7 @@ export function AccountPage() {
                 <li key={i}>
                   <RoleName role={{ key: g.roleKey, name: g.roleName }} /> ·{' '}
                   {g.organizationId ? (orgs.find((o) => o.id === g.organizationId)?.name ?? '?') : t('Toutes les entités')} ·{' '}
-                  {g.allZones ? t('toutes les zones') : t('{n} zone(s)', { n: g.zoneIds.length })}
+                  {g.allZones ? t('tous les lieux') : t('{n} lieu(x)', { n: g.areaIds.length + g.zoneIds.length + g.locationIds.length })}
                 </li>
               ))}
               {user.grants.length === 0 && <li className="text-red-600">{t('Aucun rôle')}</li>}

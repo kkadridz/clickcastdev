@@ -18,6 +18,7 @@ import {
   ALERT_STATUS_LABELS,
   alertSchema,
   fieldErrors,
+  buildPlacesIndex,
   type AlertDto,
   type AlertLevel,
   type AlertSound,
@@ -30,7 +31,8 @@ import { cn } from '../../slides/parts';
 import { useAccess } from '../auth';
 import { useT } from '../i18n';
 import { useOrg } from '../org';
-import { useActiveAlerts, useAdminEvent, useZones } from '../realtime';
+import { useActiveAlerts, useAdminEvent, usePlaces } from '../realtime';
+import { describePlaces, TargetField, type TargetValue } from '../ZoneTargetField';
 import { Alert, Button, Card, Field, inputClass } from '../ui';
 
 const LEVEL_STYLE: Record<AlertLevel, { icon: typeof Siren; color: string }> = {
@@ -122,7 +124,6 @@ interface FormState {
   level: AlertLevel;
   title: string;
   message: string;
-  zoneIds: string[];
   soundOn: boolean;
   sound: AlertSound;
 }
@@ -134,45 +135,40 @@ export function AlertPage() {
   const fmt = (iso: string) => fmtDate(iso, { dateStyle: 'short', timeStyle: 'short' });
   const { alerts: active, reload } = useActiveAlerts();
   const { pending, reload: reloadPending } = usePendingAlerts();
-  const { zones } = useZones();
+  const { places } = usePlaces();
   const { playing, toggle: toggleSound } = useSoundPreview();
   const [history, setHistory] = useState<AlertDto[]>([]);
   // Son activé par défaut, assorti au niveau choisi.
-  const [form, setForm] = useState<FormState>({ level: 'EVACUATION', title: '', message: '', zoneIds: [], soundOn: true, sound: 'EVACUATION' });
-  const [wholeOrg, setWholeOrg] = useState(true);
+  const [form, setForm] = useState<FormState>({ level: 'EVACUATION', title: '', message: '', soundOn: true, sound: 'EVACUATION' });
+  // Lieux visés : toute l'entité (par défaut) ou certaines areas / zones / emplacements.
+  const [place, setPlace] = useState<TargetValue>({ targetMode: 'ENTITY', areaIds: [], zoneIds: [], locationIds: [], organizationIds: [] });
+  const wholeOrg = place.targetMode !== 'ZONES';
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
 
-  // Zones où l'utilisateur peut déclencher une alerte.
-  const scope = access.zoneScope('alerts.trigger', org.id);
-  const canWhole = scope === 'ALL';
-  const myZones = (zones ?? []).filter((z) => scope === 'ALL' || (Array.isArray(scope) && scope.includes(z.id)));
-  const zoneName = (id: string) => zones?.find((z) => z.id === id)?.name ?? '?';
-  const target = (a: AlertDto) => (a.zoneIds.length ? a.zoneIds.map(zoneName).join(', ') : t('Toute l’entité'));
+  const target = (a: AlertDto) =>
+    a.areaIds.length + a.zoneIds.length + a.locationIds.length ? describePlaces(places, a).join(', ') : t('Toute l’entité');
+  const chosen = { areaIds: wholeOrg ? [] : place.areaIds, zoneIds: wholeOrg ? [] : place.zoneIds, locationIds: wholeOrg ? [] : place.locationIds };
 
   // L'alerte préparée sera-t-elle diffusée directement (valideur) ou soumise à validation ?
-  const approveScope = access.zoneScope('alerts.approve', org.id);
-  const targetZones = wholeOrg ? [] : form.zoneIds;
-  const direct = approveScope === 'ALL' || (Array.isArray(approveScope) && targetZones.length > 0 && targetZones.every((z) => approveScope.includes(z)));
+  if (places) access.withPlaces(buildPlacesIndex(places.zones, places.locations));
+  const direct = access.coversPlaces('alerts.approve', org.id, chosen);
 
   const loadHistory = () => api<AlertDto[]>('/alerts').then(setHistory).catch(() => undefined);
   useEffect(() => void loadHistory(), [active, pending]);
-  useEffect(() => {
-    if (!canWhole) setWholeOrg(false);
-  }, [canWhole]);
 
   const setLevel = (level: AlertLevel) => setForm((f) => ({ ...f, level, sound: level }));
 
   async function trigger() {
-    const body = { level: form.level, title: form.title, message: form.message, zoneIds: targetZones, sound: form.soundOn ? form.sound : null };
+    const body = { level: form.level, title: form.title, message: form.message, ...chosen, sound: form.soundOn ? form.sound : null };
     const parsed = alertSchema.safeParse(body);
     const errs = parsed.success ? {} : fieldErrors(parsed.error);
-    if (!wholeOrg && form.zoneIds.length === 0) errs.zoneIds = 'Choisissez au moins une zone';
+    if (!wholeOrg && chosen.areaIds.length + chosen.zoneIds.length + chosen.locationIds.length === 0) errs.zoneIds = 'Choisissez au moins une area, une zone ou un emplacement';
     setErrors(errs);
     if (!parsed.success || Object.keys(errs).length) return;
-    const where = wholeOrg ? t('TOUS les écrans de {name}', { name: org.name }) : t('les zones : {zones}', { zones: form.zoneIds.map(zoneName).join(', ') });
+    const where = wholeOrg ? t('TOUS les écrans de {name}', { name: org.name }) : t('les lieux : {zones}', { zones: describePlaces(places, chosen).join(', ') });
     const question = direct
       ? t('Afficher l’alerte « {title} » immédiatement sur {where} ?', { title: form.title, where })
       : t('Envoyer l’alerte « {title} » ({where}) pour validation ? Elle sera affichée dès qu’un Publisher l’aura validée.', { title: form.title, where });
@@ -232,7 +228,7 @@ export function AlertPage() {
           <Siren className="size-7" /> {t('Alerte urgente')} · {org.name}
         </h1>
         <p className="text-sm text-slate-500">
-          {t('L’alerte remplace immédiatement l’affichage des écrans visés (toute l’entité ou certaines zones), jusqu’à ce qu’elle soit retirée.')}{' '}
+          {t('L’alerte remplace immédiatement l’affichage des écrans visés (toute l’entité ou certains lieux), jusqu’à ce qu’elle soit retirée.')}{' '}
           {t('Une alerte demandée par un Editor doit être validée par un Publisher avant d’être affichée.')}
         </p>
       </div>
@@ -438,41 +434,15 @@ export function AlertPage() {
                 )}
               </fieldset>
 
-              {/* Écrans visés : toute l'entité (par défaut) ou certaines zones */}
-              <fieldset>
-                <legend className="mb-1 block text-sm font-medium text-slate-700">{t('Écrans visés')}</legend>
-                <div className="flex flex-wrap gap-2">
-                  {canWhole && (
-                    <label className={cn('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium', wholeOrg ? 'border-red-500 bg-red-50 text-red-700' : 'border-slate-300 text-slate-600')}>
-                      <input type="radio" checked={wholeOrg} onChange={() => setWholeOrg(true)} className="accent-red-600" />
-                      {t('Toute l’entité ({name})', { name: org.name })}
-                    </label>
-                  )}
-                  <label className={cn('flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium', !wholeOrg ? 'border-red-500 bg-red-50 text-red-700' : 'border-slate-300 text-slate-600')}>
-                    <input type="radio" checked={!wholeOrg} onChange={() => setWholeOrg(false)} className="accent-red-600" />
-                    {t('Certaines zones seulement')}
-                  </label>
-                </div>
-                {!wholeOrg && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {myZones.map((z) => {
-                      const on = form.zoneIds.includes(z.id);
-                      return (
-                        <label key={z.id} className={cn('cursor-pointer rounded-full border px-3 py-1.5 text-sm', on ? 'border-red-600 bg-red-600 text-white' : 'border-slate-300 bg-white text-slate-700')}>
-                          <input
-                            type="checkbox"
-                            className="sr-only"
-                            checked={on}
-                            onChange={() => setForm((f) => ({ ...f, zoneIds: on ? f.zoneIds.filter((x) => x !== z.id) : [...f.zoneIds, z.id] }))}
-                          />
-                          {z.name}
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-                {errors.zoneIds && <p className="mt-1 text-xs font-medium text-red-600">{t(errors.zoneIds)}</p>}
-              </fieldset>
+              {/* Écrans visés : toute l'entité (par défaut) ou certains lieux (areas, zones, emplacements exacts) */}
+              <TargetField
+                value={place}
+                onChange={setPlace}
+                perms={['alerts.trigger']}
+                allowGroup={false}
+                legend={t('Écrans visés')}
+                errors={errors}
+              />
 
               <Field label={t('Titre')} required error={errors.title} hint={`${form.title.length}/80 – ${t('lisible de loin : court et direct')}`}>
                 <input dir="auto" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} className={inputClass(!!errors.title)} />
@@ -489,7 +459,7 @@ export function AlertPage() {
               )}
               <Button className="w-full bg-red-600 py-3 text-base hover:bg-red-700" loading={busy} onClick={() => void trigger()}>
                 <Siren className="size-5" />{' '}
-                {!direct ? t('Envoyer pour validation') : wholeOrg ? t('Diffuser sur tous les écrans') : t('Diffuser sur les zones choisies')}
+                {!direct ? t('Envoyer pour validation') : wholeOrg ? t('Diffuser sur tous les écrans') : t('Diffuser sur les lieux choisis')}
               </Button>
             </div>
           </Card>

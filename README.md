@@ -84,10 +84,17 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   **Idées du jour** : un QR code ouvre un e-mail vers `idea@baladna-algeria.com` (adresse
   modifiable) ; il est généré automatiquement (téléchargeable en PNG pour une affiche) ou remplacé
   par votre propre image. Les RH saisissent les idées retenues, qui s'affichent avec le QR code.
+  **Lieux** : chaque idée a ses propres lieux d'affichage (toute l'entité par défaut) et les
+  proverbes ont les leurs (onglet *Enchaînement*). Un utilisateur limité à certains lieux ne voit
+  que l'onglet *Idées du jour* et ne gère que les idées de ses lieux.
 - **Employé du mois** (par entité) : les managers proposent un employé (photo, poste, service,
   motif et « pourquoi ») ; la Direction et les RH voient toutes les propositions, désignent le ou
   les lauréats et choisissent la période d'affichage sur les écrans. Un manager ne voit que ses
   propositions et leur état. Pastille du menu : propositions en attente de décision.
+  **Lieux** : le manager indique le lieu de travail de l'employé (obligatoire s'il est limité à
+  certains lieux) ; à la désignation, on choisit les lieux d'affichage (par défaut le lieu de
+  travail). Un décideur limité à certains lieux ne voit et ne décide que pour les employés de ses
+  lieux.
 - **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
   dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
 - **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
@@ -110,8 +117,13 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   IP ; il apparaît dans *Appareils refusés récemment* avec un bouton *Autoriser*. Les écrans déjà
   associés ne sont pas concernés. Derrière un hébergeur, réglez `TRUST_PROXY` (fichier `.env`)
   pour que le serveur voie la vraie adresse des appareils.
-- **Ciblage** : chaque annonce, vidéo ou message du bandeau va sur toute l'entité, sur certaines
-  zones, ou — **message de groupe** — sur plusieurs entités choisies.
+- **Lieux à trois niveaux** : chaque entité contient des **areas**, chaque area des **zones**,
+  chaque zone des **emplacements exacts** ; un écran est rattaché à une zone (et éventuellement à
+  un emplacement exact).
+- **Ciblage** : chaque annonce, vidéo, message du bandeau ou alerte va sur toute l'entité, sur
+  certains lieux (arbre à cocher : cocher une area coche ses zones et emplacements, que l'on peut
+  ensuite décocher), ou — **message de groupe** — sur plusieurs entités choisies. Les rôles d'un
+  utilisateur peuvent aussi être limités à des areas, zones ou emplacements.
 - **Alerte urgente** : remplace immédiatement l'affichage de toute l'entité (par défaut) ou de
   certaines zones, jusqu'à son retrait ; modèles prêts à l'emploi, aperçu, historique. Un bandeau
   rouge le rappelle sur toutes les pages du back-office tant qu'elle est active.
@@ -123,8 +135,11 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
     retrait. Sons générés par le navigateur (aucun fichier, fonctionne hors ligne), bouton
     « Écouter » dans le back-office. Sur les mini PC, lancer le navigateur avec l'option
     `--autoplay-policy=no-user-gesture-required` pour que le son démarre sans clic.
-- **Jours sans accident** (un compteur par entité) : compteur affiché en haut des écrans (calculé chaque jour, même
-  hors ligne), bouton « Déclarer un accident », record, correction manuelle.
+- **Jours sans accident** : un compteur général par entité, plus un compteur facultatif par
+  area, zone ou emplacement exact. Chaque écran affiche le compteur du lieu le plus précis qui le
+  concerne (emplacement, puis zone, puis area, sinon le compteur général), calculé chaque jour même
+  hors ligne. Bouton « Déclarer un accident », record, correction manuelle. Un utilisateur limité
+  à certains lieux ne gère que les compteurs de ses lieux (le compteur général reste en lecture).
 - **Mise en veille planifiée** : plannings hebdomadaires (plages pouvant passer
   minuit), affectés à une zone ou à un écran ; écran noir hors des plages ; une alerte urgente
   réveille l'écran ; état « En veille » dans la supervision.

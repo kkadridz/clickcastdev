@@ -33,10 +33,12 @@ interface Draft {
   startAt: string;
   endAt: string;
   targetMode: TargetMode;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   organizationIds: string[];
 }
-const emptyDraft = (): Draft => ({ text: '', language: 'fr', active: true, startAt: '', endAt: '', targetMode: 'ENTITY', zoneIds: [], organizationIds: [] });
+const emptyDraft = (): Draft => ({ text: '', language: 'fr', active: true, startAt: '', endAt: '', targetMode: 'ENTITY', areaIds: [], zoneIds: [], locationIds: [], organizationIds: [] });
 const fromDto = (m: TickerMessageDto): Draft => ({
   text: m.text,
   language: m.language,
@@ -44,7 +46,9 @@ const fromDto = (m: TickerMessageDto): Draft => ({
   startAt: toDateTimeInput(m.startAt),
   endAt: toDateTimeInput(m.endAt),
   targetMode: m.targetMode,
+  areaIds: m.areaIds,
   zoneIds: m.zoneIds,
+  locationIds: m.locationIds,
   organizationIds: m.organizationIds,
 });
 const toIso = (v: string) => (v ? new Date(v).toISOString() : null);
@@ -298,7 +302,7 @@ export function TickerPage() {
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <StateBadge m={m} now={now} />
                       <span className="uppercase">{m.language}</span>
-                      {m.targetMode === 'ZONES' && <span>· {t('{n} zone(s)', { n: m.zoneIds.length })}</span>}
+                      {m.targetMode === 'ZONES' && <span>· {t('{n} lieu(x)', { n: m.areaIds.length + m.zoneIds.length + m.locationIds.length })}</span>}
                       {m.targetMode === 'GROUP' && <span className="font-semibold text-indigo-700">· {t('Message de groupe')}</span>}
                       {(m.startAt || m.endAt) && (
                         <span>

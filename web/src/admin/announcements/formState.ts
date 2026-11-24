@@ -51,7 +51,9 @@ export interface FormState {
   persons: PersonForm[];
   /** Ciblage : toute l'entité, certaines zones, ou plusieurs entités (groupe). */
   targetMode: TargetMode;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   organizationIds: string[];
 }
 
@@ -111,7 +113,9 @@ export function emptyForm(): FormState {
     layout: 'STANDARD',
     persons: [],
     targetMode: 'ENTITY',
+    areaIds: [],
     zoneIds: [],
+    locationIds: [],
     organizationIds: [],
   };
 }
@@ -134,7 +138,9 @@ export function fromDto(c: ContentDto): FormState {
     congratsCategory: c.congratsCategory ?? '',
     layout: c.layout ?? 'STANDARD',
     targetMode: c.targetMode,
+    areaIds: c.areaIds,
     zoneIds: c.zoneIds,
+    locationIds: c.locationIds,
     organizationIds: c.organizationIds,
     persons: c.persons.map((p) => ({
       key: `p${++keySeq}`,
@@ -189,7 +195,9 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
       message: p.message,
     })),
     targetMode: s.targetMode,
+    areaIds: s.areaIds,
     zoneIds: s.zoneIds,
+    locationIds: s.locationIds,
     organizationIds: s.organizationIds,
     action,
   };

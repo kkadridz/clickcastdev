@@ -160,7 +160,7 @@ export function ListPage() {
                     </Link>
                     <span className="text-xs text-slate-400 uppercase">
                       {c.language}
-                      {c.targetMode === 'ZONES' && ` · ${t('{n} zone(s)', { n: c.zoneIds.length })}`}
+                      {c.targetMode === 'ZONES' && ` · ${t('{n} lieu(x)', { n: c.areaIds.length + c.zoneIds.length + c.locationIds.length })}`}
                     </span>
                     {c.targetMode === 'GROUP' && (
                       <div className="mt-1 text-xs font-semibold text-indigo-700" title={[c.organizationId, ...c.organizationIds].map((id) => orgs.find((o) => o.id === id)?.name ?? '?').join(' · ')}>

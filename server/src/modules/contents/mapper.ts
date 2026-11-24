@@ -22,7 +22,9 @@ export const contentInclude = {
   createdBy: { select: { id: true, name: true } },
   validatedBy: { select: { id: true, name: true } },
   video: { select: { id: true, status: true, thumbnailKey: true, durationSec: true } },
+  areas: { select: { areaId: true } },
   zones: { select: { zoneId: true } },
+  locations: { select: { locationId: true } },
   organizations: { select: { organizationId: true } },
 } satisfies Prisma.ContentInclude;
 

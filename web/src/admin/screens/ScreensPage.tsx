@@ -1,7 +1,7 @@
 /**
  * Écrans et zones : appairage par code, supervision en direct (en ligne /
- * en veille / hors ligne), modification, retrait, gestion des zones et de
- * leur planning de veille, prévisualisation.
+ * en veille / hors ligne), modification, retrait, gestion des lieux
+ * (areas, zones, emplacements exacts) et du planning de veille des zones, prévisualisation.
  * Les modifications sont réservées à l'Administrateur.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
@@ -11,25 +11,22 @@ import {
   fieldErrors,
   pairScreenSchema,
   PAIRING_CODE_LENGTH,
-  SCREEN_LOCATIONS,
-  zoneSchema,
   type ScreenDto,
   type SleepScheduleDto,
-  type ZoneDto,
+  type PlacesDto,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
 import { useAccess } from '../auth';
 import { useOrg } from '../org';
 import { useT } from '../i18n';
-import { useAdminEvent, useZones } from '../realtime';
+import { usePlaces, useAdminEvent } from '../realtime';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { AllowedNetworksCard } from './AllowedNetworksCard';
+import { PlacesCard, previewUrl } from './PlacesCard';
 
 const REFRESH_MS = 20_000;
 
-/** Aperçu : zone précise, "none" (écran sans zone) ou "all" (tout le contenu) de l'entité. */
-const previewUrl = (orgId: string, zone: string) => `/player/?preview=${encodeURIComponent(zone)}&org=${orgId}&pending=1`;
 
 function useSchedules() {
   const [schedules, setSchedules] = useState<SleepScheduleDto[]>([]);
@@ -43,8 +40,9 @@ function useSchedules() {
 interface ScreenDraft {
   code: string;
   name: string;
-  location: string;
   zoneId: string;
+  /** Emplacement exact dans la zone */
+  locationId: string;
   sleepScheduleId: string;
 }
 
@@ -52,14 +50,14 @@ function ScreenFields({
   draft,
   set,
   errors,
-  zones,
+  places,
   schedules,
   withCode,
 }: {
   draft: ScreenDraft;
   set: (p: Partial<ScreenDraft>) => void;
   errors: Record<string, string>;
-  zones: ZoneDto[];
+  places: PlacesDto | null;
   schedules: SleepScheduleDto[];
   withCode: boolean;
 }) {
@@ -82,22 +80,33 @@ function ScreenFields({
       <Field label={t('Nom de l’écran')} required error={errors.name}>
         <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder={t('Ex. Écran cantine 1')} className={inputClass(!!errors.name)} />
       </Field>
-      <Field label={t('Emplacement')} error={errors.location}>
-        <input list="screen-locations" value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder={t('Ex. Cantine')} className={inputClass(!!errors.location)} />
-        <datalist id="screen-locations">
-          {SCREEN_LOCATIONS.map((l) => (
-            <option key={l} value={l} />
-          ))}
-        </datalist>
-      </Field>
-      <Field label={t('Zone')} error={errors.zoneId} hint={t('Détermine le contenu affiché')}>
-        <select value={draft.zoneId} onChange={(e) => set({ zoneId: e.target.value })} className={inputClass(!!errors.zoneId)}>
+      <Field label={t('Zone')} error={errors.zoneId} hint={t('Area › zone : détermine le contenu affiché')}>
+        {/* Changer de zone efface l'emplacement exact (il appartient à une zone). */}
+        <select value={draft.zoneId} onChange={(e) => set({ zoneId: e.target.value, locationId: '' })} className={inputClass(!!errors.zoneId)}>
           <option value="">{t('— Aucune zone —')}</option>
-          {zones.map((z) => (
-            <option key={z.id} value={z.id}>
-              {z.name}
-            </option>
+          {(places?.areas ?? []).map((a) => (
+            <optgroup key={a.id} label={a.name}>
+              {(places?.zones ?? [])
+                .filter((z) => z.areaId === a.id)
+                .map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
+            </optgroup>
           ))}
+        </select>
+      </Field>
+      <Field label={t('Emplacement exact')} error={errors.locationId} hint={draft.zoneId ? undefined : t('Choisissez d’abord la zone')}>
+        <select value={draft.locationId} disabled={!draft.zoneId} onChange={(e) => set({ locationId: e.target.value })} className={inputClass(!!errors.locationId)}>
+          <option value="">{t('— Aucun emplacement précis —')}</option>
+          {(places?.locations ?? [])
+            .filter((l) => l.zoneId === draft.zoneId)
+            .map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
         </select>
       </Field>
       <Field label={t('Mise en veille')} error={errors.sleepScheduleId} hint={t('Sinon : planning de la zone')}>
@@ -114,8 +123,8 @@ function ScreenFields({
   );
 }
 
-const toBody = (d: ScreenDraft) => ({ name: d.name, location: d.location || null, zoneId: d.zoneId || null, sleepScheduleId: d.sleepScheduleId || null });
-const emptyDraft = (zoneId = ''): ScreenDraft => ({ code: '', name: '', location: '', zoneId, sleepScheduleId: '' });
+const toBody = (d: ScreenDraft) => ({ name: d.name, zoneId: d.zoneId || null, locationId: d.locationId || null, sleepScheduleId: d.sleepScheduleId || null });
+const emptyDraft = (zoneId = ''): ScreenDraft => ({ code: '', name: '', zoneId, locationId: '', sleepScheduleId: '' });
 
 // --- Page -------------------------------------------------------------------------------
 export function ScreensPage() {
@@ -124,7 +133,7 @@ export function ScreensPage() {
   const access = useAccess();
   const canManage = can('screens.manage');
   const canZones = access.canWholeOrg('zones.manage', org.id);
-  const { zones, reload: reloadZones } = useZones();
+  const { places, setPlaces, reload: reloadZones } = usePlaces();
   const schedules = useSchedules();
   const [screens, setScreens] = useState<ScreenDto[] | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -224,7 +233,7 @@ export function ScreensPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">{t('Écrans et zones')}</h1>
-          <p className="text-sm text-slate-500">{t('Chaque écran affiche le contenu « tous les écrans » et celui de sa zone.')}</p>
+          <p className="text-sm text-slate-500">{t('Chaque écran affiche le contenu « tous les écrans » et celui de son area, de sa zone et de son emplacement exact.')}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge className="bg-emerald-100 px-3 py-1 text-sm text-emerald-800">
@@ -259,7 +268,7 @@ export function ScreensPage() {
             <p className="text-sm text-slate-600">
               {t('Ouvrez l’adresse du lecteur (/player/) sur le mini PC : un code de {n} caractères s’affiche. Saisissez-le ici.', { n: PAIRING_CODE_LENGTH })}
             </p>
-            <ScreenFields draft={pair} set={(p) => setPair((d) => ({ ...d, ...p }))} errors={pairErrors} zones={zones ?? []} schedules={schedules} withCode />
+            <ScreenFields draft={pair} set={(p) => setPair((d) => ({ ...d, ...p }))} errors={pairErrors} places={places} schedules={schedules} withCode />
             <Button type="submit" loading={pairing}>
               <Link2 className="size-4" /> {t('Associer')}
             </Button>
@@ -267,7 +276,7 @@ export function ScreensPage() {
         </Card>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid gap-6">
         <Card title={t('Écrans')}>
           {screens === null ? (
             <Spinner />
@@ -285,7 +294,7 @@ export function ScreensPage() {
                       draft={editing.draft}
                       set={(p) => setEditing({ ...editing, draft: { ...editing.draft, ...p } })}
                       errors={editing.errors}
-                      zones={zones ?? []}
+                      places={places}
                       schedules={schedules}
                       withCode={false}
                     />
@@ -305,7 +314,10 @@ export function ScreensPage() {
                     <div className="min-w-48 flex-1">
                       <div className="font-semibold text-slate-800">{s.name}</div>
                       <div className="text-xs text-slate-500">
-                        {[s.location, s.zone ? t('zone {name}', { name: s.zone.name }) : t('sans zone'), s.sleepSchedule && `${t('veille')} : ${s.sleepSchedule.name}`]
+                        {[
+                          s.zone ? [s.area?.name, s.zone.name, s.location?.name].filter(Boolean).join(' › ') : t('sans zone'),
+                          s.sleepSchedule && `${t('veille')} : ${s.sleepSchedule.name}`,
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </div>
@@ -325,7 +337,7 @@ export function ScreensPage() {
                       </div>
                     </div>
                     <div className="flex gap-1">
-                      <a href={previewUrl(org.id, s.zone?.id ?? 'none')} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                      <a href={previewUrl(org.id, s.location ? `loc:${s.location.id}` : (s.zone?.id ?? 'none'))} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                         <Eye className="size-4" />
                       </a>
                       {canManage && (
@@ -338,7 +350,7 @@ export function ScreensPage() {
                               setEditing({
                                 id: s.id,
                                 errors: {},
-                                draft: { code: '', name: s.name, location: s.location ?? '', zoneId: s.zone?.id ?? '', sleepScheduleId: s.sleepSchedule?.id ?? '' },
+                                draft: { code: '', name: s.name, zoneId: s.zone?.id ?? '', locationId: s.location?.id ?? '', sleepScheduleId: s.sleepSchedule?.id ?? '' },
                               })
                             }
                           >
@@ -357,162 +369,22 @@ export function ScreensPage() {
           )}
         </Card>
 
-        <ZonesCard zones={zones} schedules={schedules} canManage={canZones} onChanged={() => void Promise.all([reloadZones(), load()])} onMessage={setMessage} />
       </div>
+
+      <PlacesCard
+        places={places}
+        schedules={schedules}
+        canManage={canZones}
+        onPlaces={(p) => {
+          setPlaces(p);
+          void load();
+        }}
+        onChanged={() => void Promise.all([reloadZones(), load()])}
+        onMessage={setMessage}
+      />
 
       {/* Adresses IP autorisées à ajouter un écran (gestion réservée aux administrateurs de toutes les entités) */}
       {access.canGlobally('screens.manage') && <AllowedNetworksCard />}
     </div>
-  );
-}
-
-// --- Zones ---------------------------------------------------------------------------------
-function ZonesCard({
-  zones,
-  schedules,
-  canManage,
-  onChanged,
-  onMessage,
-}: {
-  zones: ZoneDto[] | null;
-  schedules: SleepScheduleDto[];
-  canManage: boolean;
-  onChanged: () => void;
-  onMessage: (m: { kind: 'success' | 'error'; text: string }) => void;
-}) {
-  const { t } = useT();
-  const { org } = useOrg();
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
-
-  /** Les modifications de zone envoient toujours la zone complète (nom + planning). */
-  const save = (z: ZoneDto, patch: { name?: string; sleepScheduleId?: string | null }) =>
-    api(`/zones/${z.id}`, {
-      method: 'PUT',
-      body: { name: patch.name ?? z.name, description: z.description, sleepScheduleId: 'sleepScheduleId' in patch ? patch.sleepScheduleId : (z.sleepSchedule?.id ?? null) },
-    });
-
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    const parsed = zoneSchema.safeParse({ name });
-    if (!parsed.success) return setError(fieldErrors(parsed.error).name ?? 'Nom invalide');
-    try {
-      await api('/zones', { method: 'POST', body: parsed.data });
-      setName('');
-      setError(null);
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? (err.fields.name ?? err.message) : 'Création impossible');
-    }
-  }
-
-  async function run(action: () => Promise<unknown>) {
-    try {
-      await action();
-      onChanged();
-    } catch (err) {
-      onMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Modification impossible' });
-    }
-  }
-
-  async function remove(z: ZoneDto) {
-    const warning = z.screenCount ? ` ${t('Ses {n} écran(s) n’auront plus de zone.', { n: z.screenCount })}` : '';
-    if (!window.confirm(`${t('Supprimer la zone « {name} » ?', { name: z.name })}${warning}`)) return;
-    try {
-      const { orphanContents } = await api<{ orphanContents: number }>(`/zones/${z.id}`, { method: 'DELETE' });
-      onMessage({
-        kind: orphanContents ? 'error' : 'success',
-        text: orphanContents
-          ? t('Zone supprimée. Attention : {n} contenu(s) ne visai(en)t que cette zone et ne sont plus diffusés nulle part.', { n: orphanContents })
-          : t('Zone « {name} » supprimée.', { name: z.name }),
-      });
-      onChanged();
-    } catch (err) {
-      onMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Suppression impossible' });
-    }
-  }
-
-  return (
-    <Card title={t('Zones')}>
-      {zones === null ? (
-        <Spinner />
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {zones.map((z) => (
-            <li key={z.id} className="py-2">
-              <div className="flex items-center gap-2">
-                {editing?.id === z.id ? (
-                  <>
-                    <input autoFocus value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className={inputClass()} />
-                    <Button
-                      className="px-3"
-                      onClick={() =>
-                        void run(async () => {
-                          await save(z, { name: editing.name });
-                          setEditing(null);
-                        })
-                      }
-                    >
-                      OK
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex-1">
-                      <div className="font-medium text-slate-800">{z.name}</div>
-                      <div className="text-xs text-slate-500">{t('{n} écran(s)', { n: z.screenCount })}</div>
-                    </div>
-                    <a href={previewUrl(org.id, z.id)} target="_blank" rel="noreferrer" title={t('Prévisualiser cette zone')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                      <Eye className="size-4" />
-                    </a>
-                    {canManage && (
-                      <>
-                        <button type="button" title={t('Renommer')} onClick={() => setEditing({ id: z.id, name: z.name })} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                          <Pencil className="size-4" />
-                        </button>
-                        <button type="button" title={t('Supprimer')} onClick={() => void remove(z)} className="rounded-lg p-2 text-red-500 hover:bg-red-50">
-                          <Trash2 className="size-4" />
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-              {/* Planning de veille de la zone */}
-              <label className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                <Moon className="size-3.5 shrink-0" />
-                <select
-                  disabled={!canManage}
-                  value={z.sleepSchedule?.id ?? ''}
-                  onChange={(e) => void run(() => save(z, { sleepScheduleId: e.target.value || null }))}
-                  className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-1.5 py-1 text-xs disabled:bg-transparent"
-                  aria-label={t('Planning de veille de la zone {name}', { name: z.name })}
-                >
-                  <option value="">{t('Toujours allumé')}</option>
-                  {schedules.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {canManage && (
-        <form onSubmit={add} className="mt-4 flex gap-2">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Nouvelle zone')} className={inputClass(!!error)} />
-          <Button type="submit" className="shrink-0 px-3" title={t('Ajouter la zone')}>
-            <Plus className="size-4" />
-          </Button>
-        </form>
-      )}
-      {error && <p className="mt-1 text-xs font-medium text-red-600">{t(error)}</p>}
-      <a href={previewUrl(org.id, 'all')} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm text-brand hover:underline">
-        <Eye className="size-4" /> {t('Prévisualiser tout le contenu')}
-      </a>
-    </Card>
   );
 }

@@ -44,6 +44,8 @@ const ENTITY_LABELS: Record<string, string> = {
   MediaFile: 'Fichier',
   Screen: 'Écran',
   Zone: 'Zone',
+  Area: 'Area',
+  ExactLocation: 'Emplacement exact',
   User: 'Utilisateur',
   EmergencyAlert: 'Alerte urgente',
   SafetyCounter: 'Jours sans accident',

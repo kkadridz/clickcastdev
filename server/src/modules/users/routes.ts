@@ -21,11 +21,20 @@ import { fieldErrors, userCreateSchema, userUpdateSchema, type AssignmentInput, 
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { forbidden, requireOrg, requirePermission } from '../access/access';
+import { targetProblem } from '../access/targeting';
 import { audit } from '../audit/audit';
 import { requireAuth } from '../auth/session';
 
 const include = {
-  assignments: { include: { role: { select: { id: true, key: true, name: true } }, zones: { select: { zoneId: true } } }, orderBy: { createdAt: 'asc' } },
+  assignments: {
+    include: {
+      role: { select: { id: true, key: true, name: true } },
+      areas: { select: { areaId: true } },
+      zones: { select: { zoneId: true } },
+      locations: { select: { locationId: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
 } satisfies Prisma.UserInclude;
 type Row = Prisma.UserGetPayload<{ include: typeof include }>;
 
@@ -44,7 +53,9 @@ const toDto = (u: Row): UserDto => ({
     roleName: a.role.name,
     organizationId: a.organizationId,
     allZones: a.allZones,
+    areaIds: a.areas.map((x) => x.areaId),
     zoneIds: a.zones.map((z) => z.zoneId),
+    locationIds: a.locations.map((x) => x.locationId),
   })),
 });
 
@@ -63,9 +74,9 @@ async function grantProblem(req: Request, a: AssignmentInput): Promise<string | 
   if (role.scope === 'ENTITY' && role.organizationId !== orgId) return `Le rôle « ${role.name} » est propre à une autre entité`;
   if (orgId === null && role.scope !== 'GLOBAL') return 'Seul un rôle multi-entité peut être donné pour toutes les entités';
   if (orgId && !(await prisma.organization.count({ where: { id: orgId } }))) return 'Entité introuvable';
-  if (orgId && !a.allZones && a.zoneIds?.length) {
-    const ok = await prisma.zone.count({ where: { id: { in: a.zoneIds }, organizationId: orgId } });
-    if (ok !== new Set(a.zoneIds).size) return 'Une zone choisie n’appartient pas à cette entité';
+  if (orgId && !a.allZones) {
+    const problem = await targetProblem({ organizationId: orgId, areaIds: a.areaIds ?? [], zoneIds: a.zoneIds ?? [], locationIds: a.locationIds ?? [], organizationIds: [] });
+    if (problem) return problem;
   }
   // Plafond : on ne donne pas un privilège qu'on n'a pas soi-même.
   const mine = orgId === null ? null : access.permissionsIn(orgId);
@@ -76,13 +87,20 @@ async function grantProblem(req: Request, a: AssignmentInput): Promise<string | 
   return null;
 }
 
-/** Attributions à créer (avec leurs zones). */
+/** Lieux d'une attribution limitée (areas, zones, emplacements exacts). */
+const placeRows = (a: Pick<AssignmentInput, 'areaIds' | 'zoneIds' | 'locationIds'> | null) => ({
+  areas: { create: [...new Set(a?.areaIds ?? [])].map((areaId) => ({ areaId })) },
+  zones: { create: [...new Set(a?.zoneIds ?? [])].map((zoneId) => ({ zoneId })) },
+  locations: { create: [...new Set(a?.locationIds ?? [])].map((locationId) => ({ locationId })) },
+});
+
+/** Attributions à créer (avec leurs lieux). */
 const assignmentRows = (list: AssignmentInput[]) =>
   list.map((a) => ({
     roleId: a.roleId,
     organizationId: a.organizationId ?? null,
     allZones: a.organizationId ? (a.allZones ?? true) : true,
-    zones: { create: a.organizationId && a.allZones === false ? [...new Set(a.zoneIds ?? [])].map((zoneId) => ({ zoneId })) : [] },
+    ...placeRows(a.organizationId && a.allZones === false ? a : null),
   }));
 
 async function checkAll(req: Request, res: Response, list: AssignmentInput[]) {
@@ -159,7 +177,7 @@ usersRouter.put('/:id', async (req, res) => {
   for (const a of replaced) {
     const stillThere = incoming.some((i) => i.roleId === a.roleId && (i.organizationId ?? null) === a.organizationId);
     if (!stillThere) {
-      const problem = await grantProblem(req, { roleId: a.roleId, organizationId: a.organizationId, allZones: true, zoneIds: [] });
+      const problem = await grantProblem(req, { roleId: a.roleId, organizationId: a.organizationId, allZones: true, areaIds: [], zoneIds: [], locationIds: [] });
       if (problem) return forbidden(res, problem.replace('attribuer', 'retirer'));
     }
   }
@@ -186,7 +204,14 @@ usersRouter.put('/:id', async (req, res) => {
         data: {
           active: existing.active,
           assignments: {
-            create: replaced.map((a) => ({ roleId: a.roleId, organizationId: a.organizationId, allZones: a.allZones, zones: { create: a.zones } })),
+            create: replaced.map((a) => ({
+              roleId: a.roleId,
+              organizationId: a.organizationId,
+              allZones: a.allZones,
+              areas: { create: a.areas },
+              zones: { create: a.zones },
+              locations: { create: a.locations },
+            })),
           },
         },
       }),

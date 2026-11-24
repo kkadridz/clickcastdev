@@ -8,6 +8,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { Access, ALL_PERMISSIONS, isPermission, SYSTEM_ROLE_KEYS, SYSTEM_ROLES, type GrantDto, type Permission } from '@baladna/shared';
 import { prisma } from '../../db';
+import { placesIndex } from './targeting';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -22,7 +23,12 @@ declare module 'express-serve-static-core' {
 export async function loadGrants(userId: string): Promise<GrantDto[]> {
   const assignments = await prisma.roleAssignment.findMany({
     where: { userId },
-    include: { role: { include: { permissions: true } }, zones: { select: { zoneId: true } } },
+    include: {
+      role: { include: { permissions: true } },
+      areas: { select: { areaId: true } },
+      zones: { select: { zoneId: true } },
+      locations: { select: { locationId: true } },
+    },
   });
   return assignments.map((a) => ({
     roleId: a.roleId,
@@ -30,7 +36,9 @@ export async function loadGrants(userId: string): Promise<GrantDto[]> {
     roleName: a.role.name,
     organizationId: a.organizationId,
     allZones: a.allZones,
+    areaIds: a.areas.map((x) => x.areaId),
     zoneIds: a.zones.map((z) => z.zoneId),
+    locationIds: a.locations.map((x) => x.locationId),
     permissions: a.role.permissions.map((p) => p.permission).filter(isPermission),
   }));
 }
@@ -51,6 +59,8 @@ export async function requireOrg(req: Request, res: Response, next: NextFunction
     return;
   }
   req.orgId = orgId;
+  // Lieux de l'entité : pour les droits sur les ciblages par area ou emplacement exact.
+  req.access?.withPlaces(await placesIndex(orgId));
   next();
 }
 

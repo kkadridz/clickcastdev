@@ -39,7 +39,7 @@ export function useInspirationSettings() {
   const save = useCallback(
     async (patch: Partial<InspirationSettingsInput>) => {
       if (!settings) return;
-      const { qrImageUrl: _url, lastOnlineSyncAt: _last, ...current } = settings;
+      const { qrImageUrl: _url, lastOnlineSyncAt: _last, canManageAll: _all, ...current } = settings;
       const next = await api<InspirationSettingsDto>('/inspiration/settings', { method: 'PUT', body: { ...current, ...patch } });
       setSettings(next);
       return next;
@@ -52,8 +52,11 @@ export function useInspirationSettings() {
 export function InspirationPage() {
   const { t } = useT();
   const [params, setParams] = useSearchParams();
-  const tab: TabKey = (TABS.find((x) => x.key === params.get('onglet'))?.key ?? 'enchainement') as TabKey;
   const inspiration = useInspirationSettings();
+  // Limité à certains lieux : seulement les idées du jour de ses lieux.
+  const all = inspiration.settings?.canManageAll ?? true;
+  const tabs = all ? TABS : TABS.filter((x) => x.key === 'idees');
+  const tab: TabKey = (tabs.find((x) => x.key === params.get('onglet'))?.key ?? tabs[0]!.key) as TabKey;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -67,7 +70,7 @@ export function InspirationPage() {
       </div>
 
       <div className="flex gap-1 border-b border-slate-200" role="tablist">
-        {TABS.map(({ key, label, icon: Icon }) => (
+        {tabs.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             role="tab"

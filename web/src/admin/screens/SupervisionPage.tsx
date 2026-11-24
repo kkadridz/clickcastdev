@@ -1,6 +1,6 @@
 /**
  * Supervision des écrans : statistiques en ligne / hors ligne / en veille,
- * répartition par zone et par emplacement, et détail de chaque écran
+ * répartition par area, par zone et par emplacement exact, et détail de chaque écran
  * (où il se trouve, depuis quand il est hors ligne, adresse IP…).
  * Mise à jour en direct (connexion, déconnexion, mise en veille d'un écran).
  */
@@ -93,8 +93,9 @@ export function SupervisionPage() {
       counts,
       // Disponibilité : écrans qui répondent (en ligne ou en veille planifiée).
       availability: list.length ? Math.round(((counts.online + counts.sleeping) / list.length) * 100) : null,
-      byZone: groupBy(list, (s) => s.zone?.name ?? null, t('Sans zone')),
-      byLocation: groupBy(list, (s) => s.location, t('Emplacement non précisé')),
+      byArea: groupBy(list, (s) => s.area?.name ?? null, t('Sans area')),
+      byZone: groupBy(list, (s) => (s.zone ? [s.area?.name, s.zone.name].filter(Boolean).join(' › ') : null), t('Sans zone')),
+      byLocation: groupBy(list, (s) => (s.location ? `${s.zone?.name ?? ''} › ${s.location.name}` : null), t('Emplacement non précisé')),
       offline: list.filter((s) => !s.online).sort((a, b) => (a.lastSeenAt ?? '').localeCompare(b.lastSeenAt ?? '')),
       online: list.filter((s) => s.online).sort((a, b) => a.name.localeCompare(b.name)),
     };
@@ -153,9 +154,10 @@ export function SupervisionPage() {
             <Legend />
           </Card>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-3">
+            <BreakdownCard title={t('Par area')} groups={stats.byArea} />
             <BreakdownCard title={t('Par zone')} groups={stats.byZone} />
-            <BreakdownCard title={t('Par emplacement')} groups={stats.byLocation} />
+            <BreakdownCard title={t('Par emplacement exact')} groups={stats.byLocation} />
           </div>
 
           {/* Détail : hors ligne d'abord */}
@@ -309,8 +311,9 @@ function ScreenTable({ screens, columns }: { screens: ScreenDto[]; columns: Arra
         <thead>
           <tr className="border-b border-slate-200 text-start text-xs font-semibold tracking-wide text-slate-500 uppercase">
             <th className="py-2 pe-4 text-start">{t('Écran')}</th>
+            <th className="py-2 pe-4 text-start">{t('Area')}</th>
             <th className="py-2 pe-4 text-start">{t('Zone')}</th>
-            <th className="py-2 pe-4 text-start">{t('Emplacement')}</th>
+            <th className="py-2 pe-4 text-start">{t('Emplacement exact')}</th>
             {columns.map((c) => (
               <th key={c.head} className="py-2 pe-4 text-start">
                 {c.head}
@@ -323,8 +326,9 @@ function ScreenTable({ screens, columns }: { screens: ScreenDto[]; columns: Arra
           {screens.map((s) => (
             <tr key={s.id}>
               <td className="py-2.5 pe-4 font-semibold text-slate-800">{s.name}</td>
+              <td className="py-2.5 pe-4 text-slate-600">{s.area?.name ?? <span className="text-slate-400">—</span>}</td>
               <td className="py-2.5 pe-4 text-slate-600">{s.zone?.name ?? <span className="text-slate-400">{t('Sans zone')}</span>}</td>
-              <td className="py-2.5 pe-4 text-slate-600">{s.location ?? <span className="text-slate-400">—</span>}</td>
+              <td className="py-2.5 pe-4 text-slate-600">{s.location?.name ?? <span className="text-slate-400">—</span>}</td>
               {columns.map((c) => (
                 <td key={c.head} className="py-2.5 pe-4 text-slate-600">
                   {c.cell(s)}

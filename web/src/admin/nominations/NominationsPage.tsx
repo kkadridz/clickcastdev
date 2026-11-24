@@ -6,9 +6,11 @@
  *  - Un manager ne voit que ses propres propositions et leur état.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Check, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Trash2, Trophy, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, MapPin, Pencil, Plus, RotateCcw, Trash2, Trophy, X } from 'lucide-react';
 import {
+  buildPlacesIndex,
   fieldErrors,
+  isEmptyPlaces,
   NOMINATION_REASON_LABELS,
   NOMINATION_REASONS,
   NOMINATION_STATUS_LABELS,
@@ -16,6 +18,7 @@ import {
   type NominationDto,
   type NominationInput,
   type NominationReason,
+  type PlaceSet,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { Avatar, cn } from '../../slides/parts';
@@ -25,6 +28,10 @@ import { useT } from '../i18n';
 import { ImageUpload } from '../ImageUpload';
 import { refreshMenuBadges } from '../Layout';
 import { useOrg } from '../org';
+import { useAccess } from '../auth';
+import { PlacePicker } from '../PlacePicker';
+import { usePlaces } from '../realtime';
+import { describePlaces, placesToTarget, TargetField, targetToPlaces } from '../ZoneTargetField';
 import { ScaledSlide } from '../SlidePreview';
 import { Alert, Badge, Button, Card, Field, inputClass, Spinner } from '../ui';
 
@@ -176,8 +183,15 @@ function defaultDisplay(month: string) {
 
 function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto; onEdit: () => void; onChanged: () => void; onMessage: (m: Message) => void }) {
   const { t, fmtDate } = useT();
+  const { places } = usePlaces();
   const [deciding, setDeciding] = useState<'SELECTED' | 'NOT_SELECTED' | null>(null);
-  const [draft, setDraft] = useState(() => ({ note: '', ...defaultDisplay(n.month) }));
+  // Lieux d'affichage proposés : ceux déjà choisis, sinon le lieu de travail de l'employé.
+  const [draft, setDraft] = useState(() => ({
+    note: '',
+    ...defaultDisplay(n.month),
+    target: placesToTarget(isEmptyPlaces(n.displayPlaces) ? n.workplace : n.displayPlaces),
+  }));
+  const describe = (p: PlaceSet) => (isEmptyPlaces(p) ? t('Toute l’entité') : describePlaces(places, p).join(', '));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -192,6 +206,7 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
           note: draft.note,
           displayFrom: status === 'SELECTED' ? new Date(draft.from).toISOString() : null,
           displayUntil: status === 'SELECTED' ? new Date(draft.until).toISOString() : null,
+          displayPlaces: status === 'SELECTED' ? targetToPlaces(draft.target) : { areaIds: [], zoneIds: [], locationIds: [] },
         },
       });
       setDeciding(null);
@@ -243,6 +258,11 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
             <Badge className="bg-brand/10 text-brand">{t(NOMINATION_REASON_LABELS[n.reason])}</Badge>
           </div>
           {(n.jobTitle || n.department) && <p className="text-sm text-slate-600">{[n.jobTitle, n.department].filter(Boolean).join(' · ')}</p>}
+          {!isEmptyPlaces(n.workplace) && (
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+              <MapPin className="size-3.5" /> {describe(n.workplace)}
+            </p>
+          )}
           <p dir="auto" className="mt-2 whitespace-pre-line text-slate-700">
             {n.details}
           </p>
@@ -253,6 +273,8 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
           {n.status === 'SELECTED' && n.displayFrom && n.displayUntil && (
             <p className="mt-1 text-sm font-medium text-emerald-700">
               {t('Affiché sur les écrans du {from} au {until}', { from: fmtDate(n.displayFrom, { day: 'numeric', month: 'long' }), until: fmtDate(n.displayUntil, { day: 'numeric', month: 'long' }) })}
+              {' · '}
+              {describe(n.displayPlaces)}
             </p>
           )}
           {n.decisionNote && (
@@ -305,6 +327,16 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
                   <Field label={t('Jusqu’au')} error={errors.displayUntil}>
                     <input type="datetime-local" value={draft.until} onChange={(e) => setDraft({ ...draft, until: e.target.value })} className={inputClass(!!errors.displayUntil)} />
                   </Field>
+                  <div className="sm:col-span-2">
+                    <TargetField
+                      value={draft.target}
+                      onChange={(target) => setDraft({ ...draft, target })}
+                      perms={['employeeOfMonth.decide']}
+                      allowGroup={false}
+                      legend={t('Écrans qui affichent le lauréat')}
+                      errors={errors}
+                    />
+                  </div>
                 </div>
               )}
               <Field label={t('Note (facultatif)')} hint={t('Visible par le manager qui a proposé')}>
@@ -331,10 +363,26 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
 // ---------------------------------------------------------------------
 function NominationForm({ month, initial, onCancel, onSaved }: { month: string; initial: NominationDto | null; onCancel: () => void; onSaved: (message: string) => void }) {
   const { t } = useT();
+  const { org } = useOrg();
+  const access = useAccess();
+  const { places } = usePlaces();
+  if (places) access.withPlaces(buildPlacesIndex(places.zones, places.locations));
+  const perms = ['employeeOfMonth.propose', 'employeeOfMonth.decide'] as const;
+  // Limité à certains lieux : le lieu de travail est obligatoire et choisi dans son périmètre.
+  const limited = !perms.some((p) => access.canWholeOrg(p, org.id));
   const [d, setD] = useState<NominationInput>(() =>
     initial
-      ? { month: initial.month, fullName: initial.fullName, jobTitle: initial.jobTitle, department: initial.department, photoId: initial.photoId, reason: initial.reason, details: initial.details }
-      : { month, fullName: '', jobTitle: '', department: '', photoId: null, reason: '' as NominationReason, details: '' },
+      ? {
+          month: initial.month,
+          fullName: initial.fullName,
+          jobTitle: initial.jobTitle,
+          department: initial.department,
+          photoId: initial.photoId,
+          reason: initial.reason,
+          details: initial.details,
+          workplace: initial.workplace,
+        }
+      : { month, fullName: '', jobTitle: '', department: '', photoId: null, reason: '' as NominationReason, details: '', workplace: { areaIds: [], zoneIds: [], locationIds: [] } },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -396,6 +444,28 @@ function NominationForm({ month, initial, onCancel, onSaved }: { month: string; 
           <Field label={t('Pourquoi ?')} required error={errors.details} hint={t('Décrivez ce que l’employé a fait de remarquable (affiché sur les écrans s’il est désigné).')}>
             <textarea dir="auto" rows={4} value={d.details} onChange={(e) => set({ details: e.target.value })} className={inputClass(!!errors.details)} />
           </Field>
+          <div>
+            <p className="mb-1 text-sm font-medium text-slate-700">
+              {t('Lieu de travail de l’employé')}
+              {limited && <span className="text-red-500"> *</span>}
+            </p>
+            <p className="mb-2 text-xs text-slate-500">
+              {limited ? t('Choisissez où travaille l’employé (dans votre périmètre).') : t('Facultatif : sert à proposer les écrans où afficher le lauréat.')}
+            </p>
+            {places ? (
+              <PlacePicker
+                places={places}
+                value={{ areaIds: d.workplace?.areaIds ?? [], zoneIds: d.workplace?.zoneIds ?? [], locationIds: d.workplace?.locationIds ?? [] }}
+                onChange={(workplace) => set({ workplace })}
+                canUse={(kind, id) => perms.some((p) => access.coversPlace(p, org.id, kind, id))}
+                showScreens={false}
+                hideUnusable={limited}
+              />
+            ) : (
+              <Spinner />
+            )}
+            {errors.workplace && <p className="mt-1 text-xs font-medium text-red-600">{t(errors.workplace)}</p>}
+          </div>
           <ImageUpload value={d.photoId ?? null} variant="photo" label={t('Photo (facultatif)')} onChange={(id) => set({ photoId: id })} />
           <div className="flex gap-2">
             <Button type="submit" loading={saving}>

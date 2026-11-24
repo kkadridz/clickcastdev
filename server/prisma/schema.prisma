@@ -52,7 +52,7 @@ model Organization {
   groupTicker    TickerOrganization[]
   alerts         EmergencyAlert[]
   schedules      SleepSchedule[]
-  safety         SafetyCounter?
+  safetyCounters SafetyCounter[]
   roles          Role[]
   assignments    RoleAssignment[]
   occasions      CustomOccasion[]
@@ -61,6 +61,7 @@ model Organization {
   dailyIdeas     DailyIdea[]
   inspirationSettings InspirationSettings?
   nominations    EmployeeNomination[]
+  areas          Area[]
   auditLogs      AuditLog[]
 }
 
@@ -134,12 +135,32 @@ model RoleAssignment {
   /// null = toutes les entités (rôles GLOBAL uniquement)
   organizationId String?
   organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  /// false = seulement les zones de AssignmentZone
+  /// false = seulement les lieux listés (areas, zones, emplacements exacts)
   allZones       Boolean          @default(true)
+  areas          AssignmentArea[]
   zones          AssignmentZone[]
+  locations      AssignmentLocation[]
   createdAt      DateTime         @default(now())
 
   @@index([userId])
+}
+
+model AssignmentArea {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  areaId       String
+  area         Area           @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, areaId])
+}
+
+model AssignmentLocation {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  locationId   String
+  location     ExactLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, locationId])
 }
 
 model AssignmentZone {
@@ -230,6 +251,8 @@ model Content {
 
   persons       ContentPerson[]
   zones         ContentZone[]
+  areas         ContentArea[]
+  locations     ContentLocation[]
   organizations ContentOrganization[]
 
   createdAt DateTime @default(now())
@@ -255,6 +278,24 @@ model ContentPerson {
 }
 
 /// Ciblage d'un contenu sur des zones (mode ZONES).
+model ContentArea {
+  contentId String
+  content   Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  areaId    String
+  area      Area    @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, areaId])
+}
+
+model ContentLocation {
+  contentId  String
+  content    Content       @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  locationId String
+  location   ExactLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, locationId])
+}
+
 model ContentZone {
   contentId String
   content   Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
@@ -293,9 +334,29 @@ model TickerMessage {
   createdById    String?
   createdBy      User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
   zones          TickerZone[]
+  areas          TickerArea[]
+  locations      TickerLocation[]
   organizations  TickerOrganization[]
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
+}
+
+model TickerArea {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  areaId          String
+  area            Area          @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, areaId])
+}
+
+model TickerLocation {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  locationId      String
+  location        ExactLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, locationId])
 }
 
 model TickerZone {
@@ -357,7 +418,10 @@ model Zone {
   id              String           @id @default(cuid())
   organizationId  String
   organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  /// ex. Production, Cantine, Entrée, Bureaux (unique dans une entité)
+  /// Area qui contient la zone
+  areaId          String
+  area            Area             @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  /// ex. Production, Cantine, Entrée, Bureaux (unique dans une area)
   name            String
   description     String?
   sleepScheduleId String?
@@ -367,10 +431,12 @@ model Zone {
   tickerMessages  TickerZone[]
   assignments     AssignmentZone[]
   alerts          AlertZone[]
+  locations       ExactLocation[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
-  @@unique([organizationId, name])
+  @@unique([areaId, name])
+  @@index([organizationId])
 }
 
 model Screen {
@@ -379,9 +445,11 @@ model Screen {
   organizationId   String?
   organization     Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name             String
-  location         String?
   zoneId           String?
   zone             Zone?          @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  /// Emplacement exact (dans la zone de l'écran)
+  locationId       String?
+  location         ExactLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
   /// Code affiché à l'écran lors de l'appairage
   pairingCode      String?        @unique
   pairingExpiresAt DateTime?
@@ -452,8 +520,10 @@ model EmergencyAlert {
   sound          String?
   /// PENDING | ACTIVE | CLEARED | REJECTED
   status         String       @default("ACTIVE")
-  /// Zones visées (aucune = toute l'entité)
+  /// Lieux visés : areas, zones, emplacements exacts (aucun = toute l'entité)
   zones          AlertZone[]
+  areas          AlertArea[]
+  locations      AlertLocation[]
   /// Demande (auteur)
   createdAt      DateTime     @default(now())
   createdById    String?
@@ -471,6 +541,24 @@ model EmergencyAlert {
   @@index([organizationId, status])
 }
 
+model AlertArea {
+  alertId String
+  alert   EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  areaId  String
+  area    Area           @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, areaId])
+}
+
+model AlertLocation {
+  alertId    String
+  alert      EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  locationId String
+  location   ExactLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, locationId])
+}
+
 model AlertZone {
   alertId String
   alert   EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
@@ -481,13 +569,21 @@ model AlertZone {
 }
 
 /// Compteur "X jours sans accident" : un par entité.
+/// Compteur « jours sans accident » : un général par entité (placeKind ENTITY) et,
+/// au besoin, un par area, zone ou emplacement exact. Chaque écran affiche le plus précis.
 model SafetyCounter {
-  organizationId String       @id
+  id             String       @id @default(cuid())
+  organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// ENTITY | area | zone | location
+  placeKind      String       @default("ENTITY")
+  placeId        String?
   lastAccidentAt DateTime
   recordDays     Int          @default(0)
   visible        Boolean      @default(true)
   updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
 }
 
 /// Employés (anniversaires du jour – import Excel).
@@ -630,6 +726,8 @@ model DailyIdea {
   /// Période d'affichage (facultative)
   startAt        DateTime?
   endAt          DateTime?
+  /// Lieux d'affichage (JSON areas / zones / emplacements) ; vide = toute l'entité
+  places         String       @default("")
   createdById    String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -656,6 +754,8 @@ model InspirationSettings {
   qrImage           MediaFile?   @relation("InspirationQr", fields: [qrImageId], references: [id], onDelete: SetNull)
   /// Synchronisation quotidienne des citations en ligne (ZenQuotes, en anglais)
   onlineSyncEnabled Boolean      @default(false)
+  /// Lieux d'affichage des proverbes (JSON) ; vide = toute l'entité
+  proverbPlaces     String       @default("")
   lastOnlineSyncAt  DateTime?
   updatedAt         DateTime     @updatedAt
 }
@@ -680,6 +780,10 @@ model EmployeeNomination {
   reason         String
   /// Pourquoi : explication du manager
   details        String
+  /// Lieu de travail de l'employé (JSON areas / zones / emplacements) ; vide = non précisé
+  workplace      String       @default("")
+  /// Lieux d'affichage du lauréat (JSON) ; vide = toute l'entité
+  displayPlaces  String       @default("")
   /// PROPOSED | SELECTED | NOT_SELECTED
   status         String       @default("PROPOSED")
   proposedById   String
@@ -696,4 +800,40 @@ model EmployeeNomination {
 
   @@index([organizationId, month])
   @@index([organizationId, status])
+}
+
+/// Area : premier niveau de lieu dans une entité (ex. Usine, Administration).
+/// Hiérarchie : Entité → Area → Zone → Emplacement exact.
+model Area {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  zones          Zone[]
+  assignments    AssignmentArea[]
+  contents       ContentArea[]
+  tickerMessages TickerArea[]
+  alerts         AlertArea[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, name])
+}
+
+/// Emplacement exact dans une zone (ex. « Mur nord, près de la pointeuse »).
+model ExactLocation {
+  id             String            @id @default(cuid())
+  zoneId         String
+  zone           Zone              @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  name           String
+  screens        Screen[]
+  assignments    AssignmentLocation[]
+  contents       ContentLocation[]
+  tickerMessages TickerLocation[]
+  alerts         AlertLocation[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([zoneId, name])
 }

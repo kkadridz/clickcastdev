@@ -1,24 +1,46 @@
 /**
- * Choix des écrans de diffusion d'un contenu :
+ * Choix des écrans de diffusion d'un contenu (annonce, vidéo, bandeau) :
  *  - toute l'entité (tous ses écrans) ;
- *  - certaines zones de l'entité ;
+ *  - certains lieux : areas, zones et/ou emplacements exacts
+ *    (Entité → Area → Zone → Emplacement exact) ;
  *  - message de groupe : cette entité + d'autres entités choisies.
+ *
+ * Arbre à cocher (voir PlacePicker) : cocher une area coche toutes ses zones et
+ * tous leurs emplacements ; on peut ensuite décocher ce qu'on ne veut pas.
  * Les choix proposés dépendent des droits de l'utilisateur : un utilisateur
- * limité à certaines zones ne voit que ses zones et ne peut pas viser toute l'entité.
+ * limité à certaines zones ne voit que ses zones (et les areas qu'il couvre
+ * entièrement) et ne peut pas viser toute l'entité.
  */
 import { useEffect } from 'react';
-import { Building2, MonitorSmartphone } from 'lucide-react';
-import type { Permission, TargetMode } from '@baladna/shared';
+import { Building2, Square, SquareCheckBig } from 'lucide-react';
+import { buildPlacesIndex, type PlaceKind, type PlaceSet, type Permission, type PlacesDto, type TargetMode } from '@baladna/shared';
 import { cn } from '../slides/parts';
 import { useAccess } from './auth';
 import { useT } from './i18n';
 import { useOrg } from './org';
-import { useZones } from './realtime';
+import { PlacePicker } from './PlacePicker';
+import { usePlaces } from './realtime';
 
 export interface TargetValue {
   targetMode: TargetMode;
+  areaIds: string[];
   zoneIds: string[];
+  locationIds: string[];
   organizationIds: string[];
+}
+
+/** Lieux visés, regroupés : area › zone › emplacement (pour l'affichage d'un ciblage). */
+export function describePlaces(places: PlacesDto | null, v: Pick<TargetValue, 'areaIds' | 'zoneIds' | 'locationIds'>): string[] {
+  if (!places) return [];
+  const zoneName = (id: string) => places.zones.find((z) => z.id === id)?.name ?? '?';
+  return [
+    ...v.areaIds.map((id) => places.areas.find((a) => a.id === id)?.name ?? '?'),
+    ...v.zoneIds.map(zoneName),
+    ...v.locationIds.map((id) => {
+      const l = places.locations.find((x) => x.id === id);
+      return l ? `${zoneName(l.zoneId)} › ${l.name}` : '?';
+    }),
+  ];
 }
 
 export function TargetField({
@@ -27,7 +49,13 @@ export function TargetField({
   perms,
   errors = {},
   disabled = false,
+  allowGroup = true,
+  legend,
 }: {
+  /** Proposer le « message de groupe » (pas pour les alertes urgentes). */
+  allowGroup?: boolean;
+  /** Titre du bloc (par défaut « Écrans de diffusion »). */
+  legend?: string;
   value: TargetValue;
   onChange: (value: TargetValue) => void;
   /** Privilèges qui permettent de diffuser (ex. announcements.edit et announcements.publish). */
@@ -35,17 +63,16 @@ export function TargetField({
   errors?: Record<string, string>;
   disabled?: boolean;
 }) {
-  const { zones } = useZones();
+  const { places } = usePlaces();
   const { org, orgs } = useOrg();
   const access = useAccess();
   const { t } = useT();
 
-  // Zones accessibles avec l'un des privilèges.
-  const scopes = perms.map((p) => access.zoneScope(p, org.id));
-  const wholeOrg = scopes.includes('ALL');
-  const allowedZones = new Set(scopes.flatMap((s) => (Array.isArray(s) ? s : [])));
-  const visibleZones = (zones ?? []).filter((z) => wholeOrg || allowedZones.has(z.id) || value.zoneIds.includes(z.id));
-  const groupOrgs = access.can('content.group', org.id) ? orgs.filter((o) => o.id !== org.id && perms.some((p) => access.canWholeOrg(p, o.id))) : [];
+  // Droits sur les lieux (areas, zones, emplacements) : index des lieux de l'entité.
+  if (places) access.withPlaces(buildPlacesIndex(places.zones, places.locations));
+  const wholeOrg = perms.some((p) => access.canWholeOrg(p, org.id));
+  const canUse = (kind: PlaceKind, id: string) => perms.some((p) => access.coversPlace(p, org.id, kind, id));
+  const groupOrgs = allowGroup && access.can('content.group', org.id) ? orgs.filter((o) => o.id !== org.id && perms.some((p) => access.canWholeOrg(p, o.id))) : [];
 
   // Un utilisateur limité à certaines zones ne peut pas viser toute l'entité.
   useEffect(() => {
@@ -69,49 +96,41 @@ export function TargetField({
       </label>
     );
 
-  const chip = (selected: boolean, onClick: () => void, children: React.ReactNode, key: string) => (
-    <label
-      key={key}
+  /** Case à cocher d'une entité (message de groupe). */
+  const orgChip = (opts: { key: string; selected: boolean; onClick: () => void; children: React.ReactNode }) => (
+    <button
+      key={opts.key}
+      type="button"
+      role="checkbox"
+      aria-checked={opts.selected}
+      disabled={disabled}
+      onClick={opts.onClick}
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-sm',
-        selected ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-        disabled && 'pointer-events-none opacity-60',
+        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors',
+        opts.selected ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand',
       )}
     >
-      <input type="checkbox" checked={selected} onChange={onClick} className="sr-only" disabled={disabled} />
-      {children}
-    </label>
+      {opts.selected ? <SquareCheckBig className="size-3.5" /> : <Square className="size-3.5" />}
+      {opts.children}
+    </button>
   );
 
   return (
     <fieldset>
-      <legend className="mb-1 block text-sm font-medium text-slate-700">{t('Écrans de diffusion')}</legend>
+      <legend className="mb-1 block text-sm font-medium text-slate-700">{legend ?? t('Écrans de diffusion')}</legend>
       <div className="flex flex-wrap gap-2">
         {option('ENTITY', t('Toute l’entité ({name})', { name: org.name }), wholeOrg)}
-        {option('ZONES', t('Certaines zones seulement'), true)}
-        {option('GROUP', t('Message de groupe (plusieurs entités)'), groupOrgs.length > 0 || value.targetMode === 'GROUP')}
+        {option('ZONES', t('Certains lieux seulement'), true)}
+        {allowGroup && option('GROUP', t('Message de groupe (plusieurs entités)'), groupOrgs.length > 0 || value.targetMode === 'GROUP')}
       </div>
 
       {value.targetMode === 'ZONES' && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {zones === null ? (
-            <span className="text-sm text-slate-500">{t('Chargement des zones…')}</span>
-          ) : visibleZones.length === 0 ? (
-            <span className="text-sm text-slate-500">{t('Aucune zone : créez-en dans « Écrans et zones ».')}</span>
+        <div className="mt-3 space-y-2">
+          <p className="text-xs text-slate-500">{t('Cochez une area pour cocher toutes ses zones et tous leurs emplacements, puis décochez ce que vous ne voulez pas.')}</p>
+          {places ? (
+            <PlacePicker places={places} value={value} onChange={(p) => set(p)} canUse={canUse} disabled={disabled} hideUnusable={!wholeOrg} />
           ) : (
-            visibleZones.map((z) =>
-              chip(
-                value.zoneIds.includes(z.id),
-                () => set({ zoneIds: toggle(value.zoneIds, z.id) }),
-                <>
-                  {z.name}
-                  <span className={cn('inline-flex items-center gap-0.5 text-xs', value.zoneIds.includes(z.id) ? 'text-white/80' : 'text-slate-400')}>
-                    <MonitorSmartphone className="size-3" /> {z.screenCount}
-                  </span>
-                </>,
-                z.id,
-              ),
-            )
+            <span className="text-sm text-slate-500">{t('Chargement des lieux…')}</span>
           )}
         </div>
       )}
@@ -123,14 +142,16 @@ export function TargetField({
             {orgs
               .filter((o) => o.id !== org.id && (groupOrgs.includes(o) || value.organizationIds.includes(o.id)))
               .map((o) =>
-                chip(
-                  value.organizationIds.includes(o.id),
-                  () => set({ organizationIds: toggle(value.organizationIds, o.id) }),
-                  <>
-                    <Building2 className="size-3.5" /> {o.name}
-                  </>,
-                  o.id,
-                ),
+                orgChip({
+                  key: o.id,
+                  selected: value.organizationIds.includes(o.id),
+                  onClick: () => set({ organizationIds: toggle(value.organizationIds, o.id) }),
+                  children: (
+                    <>
+                      <Building2 className="size-3.5" /> {o.name}
+                    </>
+                  ),
+                }),
               )}
           </div>
         </div>
@@ -139,3 +160,15 @@ export function TargetField({
     </fieldset>
   );
 }
+
+/** Lieux enregistrés (vide = toute l'entité) → valeur du champ de ciblage. */
+export const placesToTarget = (p: PlaceSet): TargetValue => ({
+  targetMode: p.areaIds.length + p.zoneIds.length + p.locationIds.length ? 'ZONES' : 'ENTITY',
+  areaIds: p.areaIds,
+  zoneIds: p.zoneIds,
+  locationIds: p.locationIds,
+  organizationIds: [],
+});
+/** Valeur du champ de ciblage → lieux à enregistrer (toute l'entité = vide). */
+export const targetToPlaces = (v: TargetValue): PlaceSet =>
+  v.targetMode === 'ZONES' ? { areaIds: v.areaIds, zoneIds: v.zoneIds, locationIds: v.locationIds } : { areaIds: [], zoneIds: [], locationIds: [] };
