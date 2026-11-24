@@ -4,7 +4,7 @@
  */
 import { useState, type FormEvent } from 'react';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { fieldErrors, organizationSchema, type OrganizationDto } from '@baladna/shared';
+import { COUNTRY_CODES, COUNTRY_LABELS, fieldErrors, isCountryCode, organizationSchema, type CountryCode, type OrganizationDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
 import { useT } from '../i18n';
@@ -16,7 +16,7 @@ const TIMEZONES = ['Africa/Algiers', 'Asia/Qatar', 'Europe/Paris', 'Asia/Dubai',
 interface Draft {
   code: string;
   name: string;
-  country: string;
+  country: CountryCode | null;
   timezone: string;
   active: boolean;
 }
@@ -59,8 +59,19 @@ function OrgForm({ initial, onSubmit, onCancel }: { initial: Draft; onSubmit: (d
         <Field label={t('Nom')} required error={errors.name}>
           <input value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Baladna …" className={inputClass(!!errors.name)} />
         </Field>
-        <Field label={t('Pays')} error={errors.country}>
-          <input value={d.country} onChange={(e) => setD({ ...d, country: e.target.value })} className={inputClass(!!errors.country)} />
+        <Field label={t('Pays')} error={errors.country} hint={t('Sert aux suggestions de dates importantes')}>
+          <select
+            value={d.country ?? ''}
+            onChange={(e) => setD({ ...d, country: isCountryCode(e.target.value) ? e.target.value : null })}
+            className={inputClass(!!errors.country)}
+          >
+            <option value="">{t('Non précisé (journées internationales seulement)')}</option>
+            {COUNTRY_CODES.map((c) => (
+              <option key={c} value={c}>
+                {t(COUNTRY_LABELS[c])}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label={t('Fuseau horaire')} hint={t('Information : les écrans utilisent l’heure du mini PC')}>
           <select dir="ltr" value={d.timezone} onChange={(e) => setD({ ...d, timezone: e.target.value })} className={inputClass()}>
@@ -93,7 +104,7 @@ export function OrganizationsPage() {
   const { orgs, reload } = useOrg();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
-  const toDraft = (o?: OrganizationDto): Draft => ({ code: o?.code ?? '', name: o?.name ?? '', country: o?.country ?? '', timezone: o?.timezone ?? 'Africa/Algiers', active: o?.active ?? true });
+  const toDraft = (o?: OrganizationDto): Draft => ({ code: o?.code ?? '', name: o?.name ?? '', country: o?.country ?? null, timezone: o?.timezone ?? 'Africa/Algiers', active: o?.active ?? true });
 
   async function remove(o: OrganizationDto) {
     if (!window.confirm(t('Supprimer l’entité « {name} » ?', { name: o.name }))) return;
@@ -163,7 +174,7 @@ export function OrganizationsPage() {
                     {o.name} {!o.active && <Badge className="ms-2 bg-slate-200 text-slate-600">{t('inactive')}</Badge>}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {[o.country, o.timezone].filter(Boolean).join(' · ')} · {t('{n} zone(s)', { n: o.zoneCount })} · {t('{n} écran(s)', { n: o.screenCount })}
+                    {[o.country ? t(COUNTRY_LABELS[o.country]) : null, o.timezone].filter(Boolean).join(' · ')} · {t('{n} zone(s)', { n: o.zoneCount })} · {t('{n} écran(s)', { n: o.screenCount })}
                   </div>
                 </div>
                 <Button variant="ghost" className="px-2.5" title={t('Modifier')} onClick={() => setEditing(o.id)}>

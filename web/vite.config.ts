@@ -70,7 +70,8 @@ export default defineConfig(() => {
       strictPort: true,
       proxy: proxyTarget
         ? {
-            '/api': { target: proxyTarget, changeOrigin: true },
+            // xfwd : transmet la vraie adresse IP de l'appareil (filtre IP des écrans).
+            '/api': { target: proxyTarget, changeOrigin: true, xfwd: true },
             '/socket.io': { target: proxyTarget, ws: true, changeOrigin: true },
           }
         : undefined,

@@ -32,12 +32,12 @@ async function main() {
   const dz = await prisma.organization.upsert({
     where: { code: 'DZ' },
     update: {},
-    create: { code: 'DZ', name: 'Baladna El Djazair', country: 'Algérie', timezone: 'Africa/Algiers' },
+    create: { code: 'DZ', name: 'Baladna El Djazair', country: 'DZ', timezone: 'Africa/Algiers' },
   });
   const qa = await prisma.organization.upsert({
     where: { code: 'QA' },
     update: {},
-    create: { code: 'QA', name: 'Baladna Qatar', country: 'Qatar', timezone: 'Asia/Qatar' },
+    create: { code: 'QA', name: 'Baladna Qatar', country: 'QA', timezone: 'Asia/Qatar' },
   });
   await ensureSystemRoles();
   const roleId = async (key: string) => (await prisma.role.findUniqueOrThrow({ where: { key } })).id;

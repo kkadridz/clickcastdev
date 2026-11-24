@@ -7,7 +7,7 @@
  *  DELETE /api/organizations/:id   suppression d'une entité vide (sans zone, écran ni contenu)
  */
 import { Router } from 'express';
-import { fieldErrors, organizationSchema, type OrganizationDto } from '@baladna/shared';
+import { fieldErrors, isCountryCode, organizationSchema, type OrganizationDto } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { forbidden } from '../access/access';
@@ -21,7 +21,7 @@ const toDto = (o: Row): OrganizationDto => ({
   id: o.id,
   code: o.code,
   name: o.name,
-  country: o.country,
+  country: isCountryCode(o.country) ? o.country : null,
   timezone: o.timezone,
   active: o.active,
   zoneCount: o._count.zones,

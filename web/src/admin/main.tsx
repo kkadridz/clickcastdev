@@ -12,6 +12,8 @@ import type { Permission } from '@baladna/shared';
 import { AccountPage } from './account/AccountPage';
 import { AlertPage } from './alerts/AlertPage';
 import { FormPage } from './announcements/FormPage';
+import { SuggestionsPage } from './suggestions/SuggestionsPage';
+import { SupervisionPage } from './screens/SupervisionPage';
 import { ListPage } from './announcements/ListPage';
 import { AuditPage } from './audit/AuditPage';
 import { AuthProvider, useAccess, useAuth } from './auth';
@@ -54,10 +56,12 @@ function AppRoutes() {
         <Route path="annonces" element={<RequirePerm perms={['announcements.view']}><ListPage /></RequirePerm>} />
         <Route path="annonces/nouvelle" element={<RequirePerm perms={['announcements.edit', 'announcements.publish']}><FormPage key="new" /></RequirePerm>} />
         <Route path="annonces/:id" element={<RequirePerm perms={['announcements.view']}><FormPage /></RequirePerm>} />
+        <Route path="suggestions" element={<RequirePerm perms={['announcements.edit', 'announcements.publish']}><SuggestionsPage /></RequirePerm>} />
         <Route path="bandeau" element={<RequirePerm perms={['ticker.view', 'ticker.manage']}><TickerPage /></RequirePerm>} />
         <Route path="videos" element={<RequirePerm perms={['videos.view']}><VideosPage /></RequirePerm>} />
         <Route path="videos/nouvelle" element={<RequirePerm perms={['videos.edit', 'videos.publish']}><VideoFormPage key="new" /></RequirePerm>} />
         <Route path="videos/:id" element={<RequirePerm perms={['videos.view']}><VideoFormPage /></RequirePerm>} />
+        <Route path="supervision" element={<RequirePerm perms={['screens.view', 'screens.manage']}><SupervisionPage /></RequirePerm>} />
         <Route path="ecrans" element={<RequirePerm perms={['screens.view', 'screens.manage', 'zones.manage']}><ScreensPage /></RequirePerm>} />
         <Route path="veille" element={<RequirePerm perms={['schedules.manage']}><SchedulesPage /></RequirePerm>} />
         <Route path="securite" element={<RequirePerm perms={['safety.view', 'safety.manage']}><SafetyPage /></RequirePerm>} />

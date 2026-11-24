@@ -55,6 +55,24 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Validation** : sans le privilège « publier sans validation », on soumet à validation ;
   un Publisher (ou tout rôle ayant « valider ») valide ou refuse avec un motif.
   Seuls les contenus validés sont diffusés.
+- **Suggestions de contenu** : la page *Suggestions* rappelle les dates importantes des
+  prochains mois (période réglable de 1 à 12 mois par entité, 6 par défaut ; regroupées par mois) pour le **pays de l'entité** (choisi dans *Entités*) : fêtes religieuses
+  (Ramadan, Aïd el-Fitr, Aïd el-Adha, Mawlid…, dates de l'Hégire calculées automatiquement et
+  signalées « approximatives »), fêtes nationales (Algérie : Indépendance, 1er Novembre,
+  Yennayer… ; Qatar : fête nationale, journée du sport) et journées internationales (sécurité au
+  travail, hygiène des mains, lait, sécurité des aliments…). Chaque date propose une annonce
+  modèle en français, arabe ou anglais : « Préparer l'annonce » ouvre le formulaire déjà rempli
+  (texte, modèle, dates d'affichage, journée off), à relire puis publier ou soumettre à validation.
+  La pastille du menu compte les dates des 15 prochains jours pas encore traitées.
+  Les RH peuvent ajouter leurs propres dates (anniversaire de l'usine…). Aucun service externe :
+  le calendrier et les textes sont dans `shared/src/occasions.ts` (facile à compléter).
+- **Calendrier vérifié en ligne** : chaque matin (`CALENDAR_SYNC_HOUR`, 6 h par défaut) et à la
+  demande (bouton *Vérifier en ligne*), le serveur récupère sur Internet les dates des fêtes
+  islamiques (api.aladhan.com) et les jours fériés officiels de l'Algérie (date.nager.at ; le Qatar
+  n'y figure pas). Les dates confirmées portent le badge « Vérifiée en ligne » ; un jour férié
+  officiel absent du calendrier intégré est proposé lui aussi. Sans Internet, le calendrier intégré
+  continue de fonctionner. Sources et horaire réglables dans le fichier `.env`
+  (`CALENDAR_SYNC_ENABLED`, `CALENDAR_SYNC_HOUR`, `CALENDAR_HIJRI_API_URL`, `CALENDAR_HOLIDAYS_API_URL`).
 - **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
   dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
 - **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
@@ -66,6 +84,17 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Écrans et zones** : appairage par code, nom, emplacement, zone ;
   supervision en direct (en ligne / hors ligne, dernier signal, résolution, adresse IP) ;
   retrait d'un écran ; création / renommage / suppression des zones ; prévisualisation.
+- **Supervision** (menu *Écrans*) : chiffres clés (écrans associés, en ligne, en veille, hors
+  ligne), disponibilité, répartition par zone et par emplacement, et détail de chaque écran
+  (zone, emplacement, hors ligne depuis…, dernier signal, adresse IP). Mise à jour en direct ;
+  la pastille du menu indique le nombre d'écrans hors ligne.
+- **Adresses IP autorisées** (*Écrans et zones*, réservé aux administrateurs de toutes les
+  entités) : seuls les appareils dont l'adresse IP (ou plage, ex. `41.200.10.0/24`) figure dans
+  la liste peuvent afficher un code d'appairage. En local : `127.0.0.1` et `::1`. Une fois dans le
+  cloud, ajoutez les adresses IP publiques de vos sites. Un appareil refusé affiche son adresse
+  IP ; il apparaît dans *Appareils refusés récemment* avec un bouton *Autoriser*. Les écrans déjà
+  associés ne sont pas concernés. Derrière un hébergeur, réglez `TRUST_PROXY` (fichier `.env`)
+  pour que le serveur voie la vraie adresse des appareils.
 - **Ciblage** : chaque annonce, vidéo ou message du bandeau va sur toute l'entité, sur certaines
   zones, ou — **message de groupe** — sur plusieurs entités choisies.
 - **Alerte urgente** : remplace immédiatement l'affichage de toute l'entité (par défaut) ou de

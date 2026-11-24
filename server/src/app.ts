@@ -22,6 +22,8 @@ import { contentsRouter } from './modules/contents/routes';
 import { mediaRouter } from './modules/media/routes';
 import { playerRouter } from './modules/player/routes';
 import { tickerRouter } from './modules/ticker/routes';
+import { suggestionsRouter } from './modules/suggestions/routes';
+import { screenNetworksRouter } from './modules/screens/networks';
 
 const APP_VERSION = process.env.npm_package_version ?? '0.1.0';
 
@@ -29,7 +31,7 @@ export function createApp() {
   const app = express();
 
   // Derrière un hébergeur cloud (proxy HTTPS), pour connaître la vraie IP.
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY);
   app.disable('x-powered-by');
 
   // En-têtes de sécurité HTTP. "upgrade-insecure-requests" (forcer le HTTPS) seulement
@@ -78,6 +80,8 @@ export function createApp() {
   api.use('/schedules', schedulesRouter);
   api.use('/roles', rolesRouter);
   api.use('/organizations', organizationsRouter);
+  api.use('/suggestions', suggestionsRouter);
+  api.use('/screen-networks', screenNetworksRouter);
 
   // Toute autre route /api inconnue → 404 en JSON.
   api.use((_req, res) => {

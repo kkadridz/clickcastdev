@@ -24,6 +24,7 @@ import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { useAdminEvent, useZones } from '../realtime';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
+import { AllowedNetworksCard } from './AllowedNetworksCard';
 
 const REFRESH_MS = 20_000;
 
@@ -358,6 +359,9 @@ export function ScreensPage() {
 
         <ZonesCard zones={zones} schedules={schedules} canManage={canZones} onChanged={() => void Promise.all([reloadZones(), load()])} onMessage={setMessage} />
       </div>
+
+      {/* Adresses IP autorisées à ajouter un écran (gestion réservée aux administrateurs de toutes les entités) */}
+      {access.canGlobally('screens.manage') && <AllowedNetworksCard />}
     </div>
   );
 }

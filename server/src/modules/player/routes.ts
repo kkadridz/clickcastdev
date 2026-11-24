@@ -2,6 +2,7 @@
  * API du lecteur d'affichage (écrans).
  *
  *  POST /api/player/pair/request  écran neuf : reçoit un jeton secret + un code d'appairage
+ *                                 (seulement depuis une adresse IP autorisée, voir screens/networks.ts)
  *  GET  /api/player/me            identité de l'écran (en attente d'appairage, ou actif)
  *  GET  /api/player/snapshot      paquet de contenu de l'écran (écran actif uniquement)
  *  GET  /api/player/preview       prévisualisation pour le back-office (session RH)
@@ -15,6 +16,7 @@ import { prisma } from '../../db';
 import { cleanIp } from '../../lib/ip';
 import { notifyAdmins } from '../../realtime';
 import { requireAuth } from '../auth/session';
+import { isScreenIpAllowed, recordRefused } from '../screens/networks';
 import { assignPairingCode, hashToken, newToken, requireScreen } from '../screens/tokens';
 import { buildSnapshot, effectiveScheduleId } from './snapshot';
 
@@ -31,13 +33,20 @@ const pairLimiter = rateLimit({
 
 // --- Écran neuf : demande de code -------------------------------------------------
 playerRouter.post('/pair/request', pairLimiter, async (req, res) => {
+  // Seuls les appareils dont l'adresse IP est autorisée peuvent être ajoutés.
+  const ip = cleanIp(req.ip);
+  if (!(await isScreenIpAllowed(ip))) {
+    recordRefused(ip);
+    res.status(403).json({ error: 'Appareil non autorisé', fields: { ip: ip ?? '' } });
+    return;
+  }
   const token = newToken();
   const screen = await prisma.screen.create({
     data: {
       name: 'Nouvel écran',
       status: 'PENDING',
       tokenHash: hashToken(token),
-      ipAddress: cleanIp(req.ip),
+      ipAddress: ip,
       resolution: typeof req.body?.resolution === 'string' ? req.body.resolution.slice(0, 20) : null,
       appVersion: typeof req.body?.appVersion === 'string' ? req.body.appVersion.slice(0, 40) : null,
     },

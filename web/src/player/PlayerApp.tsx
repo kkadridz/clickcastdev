@@ -19,7 +19,7 @@ import { AlertOverlay } from '../slides/AlertOverlay';
 import { Header, HEADER_HEIGHT } from './Header';
 import { useAlertSound } from './useAlertSound';
 import { IdleScreen } from './IdleScreen';
-import { PairingScreen } from './PairingScreen';
+import { BlockedScreen, PairingScreen } from './PairingScreen';
 import { Rotation } from './Rotation';
 import { useScreenSession } from './session';
 import { Stage, STAGE_HEIGHT } from './Stage';
@@ -50,6 +50,13 @@ function PairedPlayer() {
     [token, session.state, reset, refresh],
   );
 
+  if (session.state === 'blocked') {
+    return (
+      <Stage>
+        <BlockedScreen ip={session.ip} />
+      </Stage>
+    );
+  }
   if (session.state === 'pairing') {
     return (
       <Stage>

@@ -52,6 +52,8 @@ add(/new ApiError\(0, '([^']+)'\)/g, readFileSync(join(root, 'web/src/lib/api.ts
 // Code partagé
 const constants = readFileSync(join(root, 'shared/src/constants.ts'), 'utf8');
 addLabelObjects(constants);
+// Pays (suggestions de contenu)
+addLabelObjects(readFileSync(join(root, 'shared/src/occasions.ts'), 'utf8'));
 add(/label: '([^']+)'/g, constants);
 add(/'([A-ZÉÈÀ«][^']*)'/g, readFileSync(join(root, 'shared/src/schemas.ts'), 'utf8'));
 // Privilèges et rôles système (libellés, descriptions, noms internationaux)

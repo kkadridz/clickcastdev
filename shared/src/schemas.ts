@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { ALERT_LEVELS, ALERT_SOUNDS, ANNOUNCEMENT_TYPES, CONGRATS_CATEGORIES, LANGUAGES } from './constants';
+import { COUNTRY_CODES, SUGGESTION_MONTHS_MAX, SUGGESTION_MONTHS_MIN } from './occasions';
 import { TARGET_MODES } from './permissions';
 
 /** Texte facultatif : les chaînes vides deviennent null. */
@@ -289,7 +290,7 @@ export const organizationSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z0-9]{2,10}$/, 'Code de 2 à 10 lettres ou chiffres (ex. DZ, QA)'),
   name: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
-  country: optionalText(60),
+  country: z.enum(COUNTRY_CODES).nullish().transform((v) => v ?? null),
   timezone: z.string().trim().min(1).max(60).default('Africa/Algiers'),
   active: z.boolean().default(true),
 });
@@ -331,3 +332,41 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------
+// Suggestions de contenu
+// ---------------------------------------------------------------------
+export const SUGGESTION_TYPES = ['IMPORTANT', 'CONGRATS', 'DAY_OFF', 'EVENT'] as const;
+const dayDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide');
+
+/** Date importante ajoutée par les RH. */
+export const customOccasionSchema = z.object({
+  name: z.string().trim().min(1, 'Nom obligatoire').max(80, '80 caractères maximum'),
+  date: dayDate,
+  yearly: z.boolean().default(true),
+  type: z.enum(SUGGESTION_TYPES),
+  daysOff: z.number().int().min(1).max(15).default(1),
+  language: z.enum(LANGUAGES),
+  title: z.string().trim().min(1, 'Titre obligatoire').max(120, '120 caractères maximum'),
+  body: z.string().trim().max(600, '600 caractères maximum').default(''),
+});
+export type CustomOccasionInput = z.input<typeof customOccasionSchema>;
+
+/** Adresse IP (ou plage CIDR) autorisée pour l'appairage des écrans. */
+export const allowedNetworkSchema = z.object({
+  value: z.string().trim().min(1, 'Adresse obligatoire').max(60, '60 caractères maximum'),
+  label: z.string().trim().max(80, '80 caractères maximum').default(''),
+});
+
+/** Période des suggestions de l'entité. */
+export const suggestionSettingsSchema = z.object({
+  months: z.number().int().min(SUGGESTION_MONTHS_MIN).max(SUGGESTION_MONTHS_MAX),
+});
+
+/** Suggestion utilisée (annonce créée), ignorée, ou remise dans la liste (status null). */
+export const suggestionDecisionSchema = z.object({
+  key: z.string().min(1).max(80),
+  date: dayDate,
+  status: z.enum(['USED', 'DISMISSED']).nullable(),
+  contentId: z.string().max(40).nullish().transform((v) => v ?? null),
+});

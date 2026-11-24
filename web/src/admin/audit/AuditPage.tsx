@@ -44,6 +44,8 @@ const ENTITY_LABELS: Record<string, string> = {
   EmergencyAlert: 'Alerte urgente',
   SafetyCounter: 'Jours sans accident',
   SleepSchedule: 'Planning de veille',
+  CustomOccasion: 'Date importante',
+  AllowedScreenNetwork: 'Adresse IP autorisée',
 };
 
 const ACTION_COLORS: Record<string, string> = {

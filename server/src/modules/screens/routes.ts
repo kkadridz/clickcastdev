@@ -88,14 +88,25 @@ async function loadManageable(req: Request, res: Response) {
 export const screensRouter = Router();
 screensRouter.use(requireAuth, requireOrg);
 
-screensRouter.get('/', requirePermission('screens.view', 'screens.manage'), async (req, res) => {
+/** Écrans de l'entité visibles par l'utilisateur (selon ses zones). */
+async function visibleScreens(req: Request): Promise<ScreenDto[]> {
   const scope = req.access!.zoneScope('screens.view', req.orgId!) ?? req.access!.zoneScope('screens.manage', req.orgId!);
   const screens = await prisma.screen.findMany({
     where: { organizationId: req.orgId!, status: { not: 'PENDING' } },
     include: screenInclude,
     orderBy: [{ name: 'asc' }],
   });
-  res.json(screens.filter((s) => inScope(scope, s.zoneId)).map(toScreenDto));
+  return screens.filter((s) => inScope(scope, s.zoneId)).map(toScreenDto);
+}
+
+/** Pastille du menu « Supervision » : écrans hors ligne (0 sans droit de supervision). */
+export async function offlineScreensCount(req: Request): Promise<number> {
+  if (!req.access!.can('screens.view', req.orgId!) && !req.access!.can('screens.manage', req.orgId!)) return 0;
+  return (await visibleScreens(req)).filter((s) => !s.online).length;
+}
+
+screensRouter.get('/', requirePermission('screens.view', 'screens.manage'), async (req, res) => {
+  res.json(await visibleScreens(req));
 });
 
 screensRouter.post('/pair', requirePermission('screens.manage'), async (req, res) => {

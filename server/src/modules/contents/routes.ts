@@ -37,6 +37,8 @@ import {
   type VideoData,
 } from '@baladna/shared';
 import { pendingAlertsCount } from '../alerts/routes';
+import { newSuggestionsCount } from '../suggestions/routes';
+import { offlineScreensCount } from '../screens/routes';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
 import { storage } from '../../storage';
@@ -223,6 +225,8 @@ contentsRouter.get('/stats', async (req, res) => {
     pendingAnnouncements: approvable.filter((c) => c.kind === 'ANNOUNCEMENT').length,
     pendingVideos: approvable.filter((c) => c.kind === 'VIDEO').length,
     pendingAlerts: await pendingAlertsCount(req),
+    suggestions: await newSuggestionsCount(req),
+    offlineScreens: await offlineScreensCount(req),
   };
   res.json(body);
 });

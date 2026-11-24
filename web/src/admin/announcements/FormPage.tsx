@@ -6,8 +6,8 @@
  *  - Éditeur RH : « Soumettre à validation » ou « Brouillon ».
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Eye, Plus } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, Eye, Lightbulb, Plus } from 'lucide-react';
 import {
   ANNOUNCEMENT_TEMPLATES,
   ANNOUNCEMENT_TYPES,
@@ -32,6 +32,7 @@ import { Alert, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { useOrg } from '../org';
 import { TargetField } from '../ZoneTargetField';
 import { BroadcastBadge, StatusBadge } from './badges';
+import type { SuggestionPrefill } from '../suggestions/prefill';
 import { adaptPersonsToType, emptyForm, fromDto, newPerson, toInput, toPreview, type FormState, type PersonForm } from './formState';
 import { PersonFields } from './PersonFields';
 
@@ -51,7 +52,10 @@ export function FormPage() {
   const { t } = useT();
   const { can } = useOrg();
 
-  const [form, setForm] = useState<FormState | null>(isNew ? emptyForm() : null);
+  // Annonce préparée depuis une suggestion (date importante) : formulaire pré-rempli.
+  const location = useLocation();
+  const [suggestion] = useState(() => (isNew ? ((location.state as { suggestion?: SuggestionPrefill } | null)?.suggestion ?? null) : null));
+  const [form, setForm] = useState<FormState | null>(isNew ? (suggestion?.form ?? emptyForm()) : null);
   const [original, setOriginal] = useState<ContentDto | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
@@ -96,6 +100,13 @@ export function FormPage() {
     setSaving(action);
     try {
       const saved = await api<ContentDto>(isNew ? '/contents' : `/contents/${id}`, { method: isNew ? 'POST' : 'PUT', body: input });
+      // La suggestion est traitée : elle quitte la liste des dates à préparer.
+      if (suggestion) {
+        await api('/suggestions/decision', {
+          method: 'POST',
+          body: { key: suggestion.key, date: suggestion.date, status: 'USED', contentId: saved.id },
+        }).catch(() => undefined);
+      }
       const flash = {
         PUBLISH: t('« {title} » est publiée : les écrans se mettent à jour.', { title: saved.title }),
         SUBMIT: t('« {title} » est envoyée en validation.', { title: saved.title }),
@@ -174,6 +185,12 @@ export function FormPage() {
                 {original.validatedBy && ` · ${t('validée par {name}', { name: original.validatedBy.name })}`}
               </span>
             </div>
+          )}
+          {suggestion && (
+            <p className="mt-1 flex items-center gap-2 text-sm font-medium text-gold-dark">
+              <Lightbulb className="size-4" />
+              {t('Préparée à partir de la suggestion « {name} » : relisez le texte et les dates avant de publier.', { name: suggestion.name })}
+            </p>
           )}
         </div>
         <select

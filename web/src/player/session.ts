@@ -6,6 +6,9 @@
  * Tant qu'il n'est pas appairé, il affiche le code et vérifie régulièrement
  * s'il a été associé dans le back-office (ou est prévenu en temps réel).
  *
+ * Seuls les appareils dont l'adresse IP est autorisée peuvent demander un code ;
+ * sinon l'écran affiche son adresse IP (à ajouter dans le back-office) et réessaie.
+ *
  * Hors ligne : si l'écran a déjà été appairé et possède un contenu en
  * mémoire, il démarre directement l'affichage sans attendre le serveur.
  */
@@ -49,6 +52,8 @@ export const authHeader = (token: string) => ({ Authorization: `Bearer ${token}`
 export type SessionState =
   | { state: 'starting' }
   | { state: 'pairing'; code: string; expiresAt: string }
+  /** Adresse IP de l'appareil absente de la liste autorisée (Écrans et zones → Adresses IP autorisées). */
+  | { state: 'blocked'; ip: string }
   | { state: 'active'; screen: Extract<PlayerMe, { status: 'ACTIVE' }>['screen'] | null };
 
 export function useScreenSession() {
@@ -98,6 +103,11 @@ export function useScreenSession() {
       if (err instanceof ApiError && err.status === 401) {
         busy.current = false;
         reset();
+        return;
+      }
+      if (err instanceof ApiError && err.status === 403 && 'ip' in err.fields) {
+        // Appareil non autorisé : on affiche son adresse IP et on réessaie régulièrement.
+        setSession({ state: 'blocked', ip: err.fields.ip ?? '' });
         return;
       }
       // Réseau indisponible : on garde l'état actuel et on réessaiera.

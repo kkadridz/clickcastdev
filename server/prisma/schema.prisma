@@ -34,9 +34,12 @@ model Organization {
   /// Code court : DZ, QA…
   code      String   @unique
   name      String   @unique
+  /// Pays (code DZ, QA…) : détermine les dates importantes proposées aux RH
   country   String?
   /// Fuseau horaire du site (information ; les écrans utilisent l'heure du mini PC)
   timezone  String   @default("Africa/Algiers")
+  /// Suggestions de contenu : période couverte, en mois (1 à 12)
+  suggestionMonths Int @default(6)
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -52,6 +55,8 @@ model Organization {
   safety         SafetyCounter?
   roles          Role[]
   assignments    RoleAssignment[]
+  occasions      CustomOccasion[]
+  occasionDecisions OccasionDecision[]
   auditLogs      AuditLog[]
 }
 
@@ -497,4 +502,83 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+/// Date importante ajoutée par les RH (en plus du calendrier intégré, voir shared/src/occasions.ts).
+model CustomOccasion {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// AAAA-MM-JJ (si "yearly", seuls le mois et le jour comptent)
+  date           String
+  yearly         Boolean      @default(true)
+  /// Modèle d'annonce : IMPORTANT | CONGRATS | DAY_OFF | EVENT
+  type           String
+  daysOff        Int          @default(1)
+  language       String       @default("fr")
+  title          String
+  body           String       @default("")
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+/// Suite donnée à une suggestion : annonce créée (USED) ou ignorée (DISMISSED).
+model OccasionDecision {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Clé de l'occasion (catalogue) ou « custom:<id> »
+  occasionKey    String
+  /// AAAA-MM-JJ : la même fête revient chaque année
+  date           String
+  status         String
+  contentId      String?
+  userId         String?
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, occasionKey, date])
+}
+
+/// Date récupérée en ligne lors de la vérification du calendrier (chaque matin ou à la demande).
+///  - source "hijri"   : fête islamique (api.aladhan.com), ref = « <clé de l'occasion>:<année de l'Hégire> »
+///  - source "holiday" : jour férié officiel d'un pays (date.nager.at), ref = « <pays>:<AAAA-MM-JJ> »
+model CalendarEntry {
+  id        String   @id @default(cuid())
+  source    String
+  ref       String
+  /// Pays (holiday) ; vide pour les fêtes islamiques (communes à tous les pays)
+  country   String   @default("")
+  /// AAAA-MM-JJ
+  date      String
+  name      String
+  fetchedAt DateTime @default(now())
+
+  @@unique([source, ref])
+}
+
+/// Journal des vérifications du calendrier en ligne.
+model CalendarSync {
+  id         String    @id @default(cuid())
+  /// AUTO (chaque matin) | MANUAL (bouton)
+  trigger    String
+  userId     String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  ok         Boolean   @default(false)
+  message    String    @default("")
+}
+
+/// Adresses IP (ou plages CIDR) autorisées à demander l'appairage d'un nouvel écran.
+/// En local : 127.0.0.1 et ::1 ; dans le cloud : adresses IP publiques des sites.
+model AllowedScreenNetwork {
+  id          String   @id @default(cuid())
+  /// Adresse (192.168.1.20, 2001:db8::1) ou plage (41.200.10.0/24)
+  value       String   @unique
+  label       String   @default("")
+  createdById String?
+  createdAt   DateTime @default(now())
 }

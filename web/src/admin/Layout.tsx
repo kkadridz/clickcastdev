@@ -4,9 +4,10 @@
  *  - ceux qui peuvent valider voient le nombre de contenus en attente ;
  *  - un bandeau rouge rappelle sur toutes les pages qu'une alerte urgente est en cours.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
+  Activity,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Eye,
   History,
   KeyRound,
+  Lightbulb,
   LogOut,
   Megaphone,
   MonitorSmartphone,
@@ -56,6 +58,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     title: 'Contenus',
     items: [
       { to: '/annonces', label: 'Annonces', icon: Megaphone, perms: ['announcements.view'], badge: 'pendingAnnouncements' },
+      { to: '/suggestions', label: 'Suggestions', icon: Lightbulb, perms: ['announcements.edit', 'announcements.publish'], badge: 'suggestions' },
       { to: '/bandeau', label: 'Bandeau défilant', icon: Newspaper, perms: ['ticker.view', 'ticker.manage'] },
       { to: '/videos', label: 'Vidéos', icon: Clapperboard, perms: ['videos.view'], badge: 'pendingVideos' },
       { to: '/securite', label: 'Jours sans accident', icon: ShieldCheck, perms: ['safety.view', 'safety.manage'] },
@@ -64,6 +67,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Écrans',
     items: [
+      { to: '/supervision', label: 'Supervision', icon: Activity, perms: ['screens.view', 'screens.manage'], badge: 'offlineScreens' },
       { to: '/ecrans', label: 'Écrans et zones', icon: MonitorSmartphone, perms: ['screens.view', 'screens.manage', 'zones.manage'] },
       { to: '/veille', label: 'Mise en veille', icon: Moon, perms: ['schedules.manage'] },
       // Aperçu du rendu d'un écran : s'ouvre dans un nouvel onglet
@@ -107,6 +111,10 @@ function useCollapsed(): [boolean, () => void] {
 }
 
 /** Contenus en attente que l'utilisateur peut valider (rafraîchi à chaque page et toutes les minutes). */
+const MENU_BADGES_EVENT = 'baladna:menu-badges';
+/** Demande la mise à jour immédiate des pastilles du menu. */
+export const refreshMenuBadges = () => window.dispatchEvent(new Event(MENU_BADGES_EVENT));
+
 function usePendingStats(enabled: boolean) {
   const [stats, setStats] = useState<ContentStatsDto | null>(null);
   const location = useLocation();
@@ -116,6 +124,20 @@ function usePendingStats(enabled: boolean) {
   useEffect(load, [load, location.pathname, location.state]);
   // Une alerte demandée / validée ailleurs : mise à jour immédiate de la pastille.
   useAdminEvent(ADMIN_EVENTS.alert, load);
+  // Un écran se connecte ou se déconnecte : pastille « Supervision » à jour.
+  // Les signaux de vie des écrans arrivent souvent : au plus une mise à jour toutes les 15 s.
+  const lastScreensLoad = useRef(0);
+  const loadAfterScreenChange = useCallback(() => {
+    if (Date.now() - lastScreensLoad.current < 15_000) return;
+    lastScreensLoad.current = Date.now();
+    load();
+  }, [load]);
+  useAdminEvent(ADMIN_EVENTS.screensChanged, loadAfterScreenChange);
+  // Une page a changé ce que comptent les pastilles (ex. suggestion traitée).
+  useEffect(() => {
+    window.addEventListener(MENU_BADGES_EVENT, load);
+    return () => window.removeEventListener(MENU_BADGES_EVENT, load);
+  }, [load]);
   useEffect(() => {
     const timer = setInterval(load, 60_000);
     return () => clearInterval(timer);
@@ -130,7 +152,9 @@ export function Layout() {
   const { org, can } = useOrg();
   const { t } = useT();
   const { alerts } = useActiveAlerts();
-  const stats = usePendingStats(can('announcements.approve') || can('videos.approve') || can('alerts.approve'));
+  const stats = usePendingStats(
+    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('announcements.edit') || can('announcements.publish') || can('screens.view'),
+  );
 
   const [collapsed, toggleCollapsed] = useCollapsed();
 

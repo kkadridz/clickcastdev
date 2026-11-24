@@ -8,6 +8,7 @@ import type {
   ContentStatus,
   Language,
 } from './constants';
+import type { CountryCode } from './occasions';
 import type { GrantDto, TargetMode } from './permissions';
 import type { SleepRuleDto } from './time';
 
@@ -325,6 +326,10 @@ export interface ContentStatsDto {
   pendingAnnouncements: number;
   pendingVideos: number;
   pendingAlerts: number;
+  /** Dates importantes à venir pas encore traitées (suggestions de contenu). */
+  suggestions: number;
+  /** Écrans hors ligne (supervision). */
+  offlineScreens: number;
 }
 
 export interface RoleDto {
@@ -346,7 +351,8 @@ export interface OrganizationDto {
   id: string;
   code: string;
   name: string;
-  country: string | null;
+  /** Pays (code DZ, QA…) : détermine les dates importantes proposées. */
+  country: CountryCode | null;
   timezone: string;
   active: boolean;
   zoneCount: number;
@@ -369,4 +375,104 @@ export interface AlertDto extends Omit<PlayerAlert, 'activatedAt'> {
   rejectReason: string | null;
   /** Actions permises à l'utilisateur connecté */
   can: { approve: boolean; reject: boolean; cancel: boolean; clear: boolean };
+}
+
+// ---------------------------------------------------------------------
+// Suggestions de contenu (dates importantes à venir)
+// ---------------------------------------------------------------------
+export type SuggestionStatus = 'NEW' | 'USED' | 'DISMISSED';
+export type SuggestionType = 'IMPORTANT' | 'CONGRATS' | 'DAY_OFF' | 'EVENT';
+
+export interface SuggestionDto {
+  /** Identifiant de l'occasion (catalogue) ou « custom:<id> » (date ajoutée par les RH). */
+  key: string;
+  /** AAAA-MM-JJ */
+  date: string;
+  /** Dans combien de jours (0 = aujourd'hui). */
+  daysLeft: number;
+  name: Record<Language, string>;
+  /** Date ajoutée par les RH (et non issue du calendrier intégré). */
+  custom: boolean;
+  /** Date de l'Hégire : peut varier d'un jour. */
+  approximate: boolean;
+  /** Modèle d'annonce proposé. */
+  type: SuggestionType;
+  /** Jours fériés (journée off) ; 0 sinon. */
+  daysOff: number;
+  /** Affichage proposé : du jour (date - showBefore) au jour (date + showAfter). */
+  showBefore: number;
+  showAfter: number;
+  /** Annonce modèle par langue (une date ajoutée par les RH n'en a qu'une). */
+  texts: Partial<Record<Language, { title: string; body: string }>>;
+  /** Date confirmée par la vérification en ligne du calendrier. */
+  verified: boolean;
+  /** Jour férié trouvé en ligne, absent du calendrier intégré (nouvelle fête officielle…). */
+  online: boolean;
+  status: SuggestionStatus;
+  /** Annonce créée à partir de cette suggestion. */
+  contentId: string | null;
+}
+
+export interface SuggestionsDto {
+  country: CountryCode | null;
+  /** Période couverte, en mois (1 à 12, réglable par entité). */
+  horizonMonths: number;
+  /** Dates « proches » (pastille du menu) : 15 jours. */
+  soonDays: number;
+  /** Peut changer la période (droit « publier sans validation »). */
+  canConfigure: boolean;
+  /** Vérification en ligne du calendrier (chaque matin ou à la demande). */
+  sync: CalendarSyncDto;
+  items: SuggestionDto[];
+}
+
+export interface CalendarSyncDto {
+  /** Dernière vérification (null : jamais faite). */
+  lastRunAt: string | null;
+  /** Vrai si toutes les sources ont répondu. */
+  ok: boolean | null;
+  /** Fêtes islamiques et jours fériés vérifiés lors de la dernière vérification. */
+  hijriCount: number;
+  holidayCount: number;
+  /** Problèmes rencontrés (textes en français, traduits à l'affichage). */
+  errors: string[];
+  /** Vérification automatique chaque matin. */
+  autoEnabled: boolean;
+  /** Heure de la vérification automatique (heure du serveur). */
+  autoHour: number;
+  /** Une vérification est en cours. */
+  running: boolean;
+}
+
+/** Date importante ajoutée par les RH (répétée chaque année ou non). */
+export interface CustomOccasionDto {
+  id: string;
+  name: string;
+  /** AAAA-MM-JJ */
+  date: string;
+  yearly: boolean;
+  type: SuggestionType;
+  daysOff: number;
+  language: Language;
+  title: string;
+  body: string;
+}
+
+// ---------------------------------------------------------------------
+// Adresses IP autorisées pour l'appairage des écrans
+// ---------------------------------------------------------------------
+export interface AllowedNetworkDto {
+  id: string;
+  /** Adresse (192.168.1.20) ou plage CIDR (41.200.10.0/24) */
+  value: string;
+  label: string;
+  createdAt: string;
+}
+
+export interface AllowedNetworksDto {
+  items: AllowedNetworkDto[];
+  /** Appareils refusés récemment (adresses absentes de la liste), pour les autoriser en un clic. */
+  refused: Array<{ ip: string; at: string; count: number }>;
+  /** Adresse IP vue par le serveur pour la personne connectée. */
+  yourIp: string | null;
 }

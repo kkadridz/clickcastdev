@@ -2,7 +2,7 @@
  * Écran d'appairage : affiché par un écran neuf (ou retiré du back-office).
  * Le code est à saisir dans le back-office : Écrans et zones → Associer un écran.
  */
-import { MonitorSmartphone } from 'lucide-react';
+import { MonitorSmartphone, ShieldX } from 'lucide-react';
 import { useNow } from './useNow';
 
 export function PairingScreen({ code, expiresAt }: { code: string; expiresAt: string }) {
@@ -38,6 +38,35 @@ export function PairingScreen({ code, expiresAt }: { code: string; expiresAt: st
       </p>
       <p className="mt-6 text-3xl opacity-70">
         {left > 0 ? `Code valable encore ${countdown}` : 'Nouveau code en cours…'} · {screen.width}×{screen.height}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Appareil non autorisé : son adresse IP n'est pas dans la liste des adresses
+ * autorisées (Back-office → Écrans et zones → Adresses IP autorisées).
+ * L'écran réessaie tout seul : il affichera son code dès que l'adresse sera ajoutée.
+ */
+export function BlockedScreen({ ip }: { ip: string }) {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,var(--color-brand)_0%,var(--color-brand-darker)_100%)] text-white">
+      <img src="/logo-baladna.png" alt="Baladna" className="h-44 drop-shadow-2xl" />
+      <div className="mt-14 flex items-center gap-5 text-5xl font-bold">
+        <ShieldX className="size-14 text-gold" /> Appareil non autorisé
+      </div>
+      <div dir="rtl" lang="ar" className="mt-3 text-4xl opacity-80">
+        جهاز غير مرخص له
+      </div>
+      <div className="mt-14 rounded-3xl border-4 border-gold bg-white px-14 py-8 text-center text-brand shadow-2xl">
+        <div className="text-3xl font-semibold text-slate-500">Adresse IP de cet appareil</div>
+        <div dir="ltr" className="mt-2 font-mono text-8xl font-extrabold" aria-label={`Adresse IP : ${ip}`}>
+          {ip || '?'}
+        </div>
+      </div>
+      <p className="mt-14 max-w-[1300px] text-center text-4xl leading-snug opacity-95">
+        Demandez à l’administrateur d’ajouter cette adresse dans le Back-office : <strong>Écrans et zones</strong> →{' '}
+        <strong>Adresses IP autorisées</strong>. Le code d’appairage s’affichera ensuite automatiquement.
       </p>
     </div>
   );

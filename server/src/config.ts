@@ -24,6 +24,16 @@ const schema = z.object({
   STORAGE_DRIVER: z.enum(['local']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('./storage'),
   TZ: z.string().default('Africa/Algiers'),
+  // Nombre de proxys devant le serveur (hébergeur cloud, Vite en local) : sert à connaître la vraie IP.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
+  // Suggestions de contenu : vérification du calendrier en ligne (chaque matin + bouton)
+  CALENDAR_SYNC_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  CALENDAR_SYNC_HOUR: z.coerce.number().int().min(0).max(23).default(6),
+  CALENDAR_HIJRI_API_URL: z.url().default('https://api.aladhan.com/v1'),
+  CALENDAR_HOLIDAYS_API_URL: z.url().default('https://date.nager.at/api/v3'),
 });
 
 const parsed = schema.safeParse(process.env);

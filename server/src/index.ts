@@ -9,6 +9,7 @@ import { scheduleMediaCleanup } from './media/cleanup';
 import { recoverInterruptedVideos } from './media/videos';
 import { ensureSystemRoles } from './modules/access/access';
 import { scheduleScreenCleanup } from './modules/screens/routes';
+import { scheduleCalendarSync } from './modules/suggestions/calendarSync';
 import { setupRealtime } from './realtime';
 
 // Rôles système (Super Admin, Admin, Publisher…) : créés ou complétés si besoin.
@@ -19,6 +20,8 @@ await recoverInterruptedVideos();
 scheduleMediaCleanup();
 // Demandes d'appairage jamais utilisées (supprimées après 24 h).
 scheduleScreenCleanup();
+// Suggestions de contenu : vérification du calendrier en ligne chaque matin.
+scheduleCalendarSync();
 
 const app = createApp();
 const httpServer = createServer(app);
