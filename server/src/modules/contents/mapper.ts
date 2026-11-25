@@ -84,6 +84,8 @@ export function contentRights(c: ContentWithRelations, access: Access) {
     delete: access.canActOn(perm(c.kind, 'delete'), target) && (c.status !== 'APPROVED' || approve || publish),
     approve,
     publish,
+    // Activer / désactiver l'affichage revient à publier ou retirer : réservé à qui peut valider ou publier.
+    toggle: approve || publish,
   };
 }
 
@@ -110,6 +112,7 @@ export function toContentDto(c: ContentWithRelations, access: Access): ContentDt
     validatedAt: iso(c.validatedAt),
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
+    enabled: c.enabled,
     can: contentRights(c, access),
   };
 }

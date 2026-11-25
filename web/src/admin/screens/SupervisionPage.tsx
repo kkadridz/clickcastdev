@@ -3,6 +3,7 @@
  * répartition par area, par zone et par emplacement exact, et détail de chaque écran
  * (où il se trouve, depuis quand il est hors ligne, adresse IP…).
  * Mise à jour en direct (connexion, déconnexion, mise en veille d'un écran).
+ * En bas : historique des déconnexions / reconnexions des 30 derniers jours.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -14,6 +15,7 @@ import { useT } from '../i18n';
 import { useOrg } from '../org';
 import { useAdminEvent } from '../realtime';
 import { Alert, Card, Spinner } from '../ui';
+import { OutageHistoryCard } from './OutageHistory';
 
 const REFRESH_MS = 20_000;
 
@@ -219,6 +221,8 @@ export function SupervisionPage() {
               />
             )}
           </Card>
+
+          <OutageHistoryCard screens={screens} />
         </>
       )}
     </div>

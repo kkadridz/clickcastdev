@@ -46,6 +46,7 @@ model Organization {
 
   zones          Zone[]
   screens        Screen[]
+  screenOutages  ScreenOutage[]
   contents       Content[]             @relation("ContentOwner")
   groupContents  ContentOrganization[]
   tickerMessages TickerMessage[]       @relation("TickerOwner")
@@ -239,6 +240,8 @@ model Content {
   video   MediaFile? @relation("ContentVideo", fields: [videoId], references: [id], onDelete: SetNull)
   /// Vidéos : lecture sans son par défaut
   muted   Boolean    @default(true)
+  /// Affichage activé : false = retiré des écrans sans être supprimé ni repasser en validation
+  enabled Boolean    @default(true)
 
   // --- Champs propres à certains types d'annonce ---
   eventAt          DateTime?
@@ -465,8 +468,25 @@ model Screen {
   /// Planning propre à l'écran (remplace celui de la zone)
   sleepScheduleId  String?
   sleepSchedule    SleepSchedule? @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
+  outages          ScreenOutage[]
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+}
+
+/// Historique des déconnexions d'un écran (gardé 30 jours).
+model ScreenOutage {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  screenId       String
+  screen         Screen       @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  /// Déconnexion : heure du dernier signal reçu
+  startedAt      DateTime
+  /// Reconnexion (null = toujours hors ligne)
+  endedAt        DateTime?
+
+  @@index([organizationId, startedAt])
+  @@index([screenId, endedAt])
 }
 
 /// Planning de mise en veille (écran noir hors des plages d'allumage).
@@ -795,6 +815,8 @@ model EmployeeNomination {
   /// Affichage sur les écrans (lauréat)
   displayFrom    DateTime?
   displayUntil   DateTime?
+  /// Affichage du lauréat activé (false = retiré des écrans sans annuler la décision)
+  displayEnabled Boolean      @default(true)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 

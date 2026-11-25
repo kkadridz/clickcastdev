@@ -21,7 +21,7 @@
  * ce qui fonctionne hors ligne et passe minuit tout seul).
  */
 import { Router, type Request, type Response } from 'express';
-import { daysSince, fieldErrors, safetyCounterCreateSchema, safetySchema, type PlaceKind, type PlaceSet, type SafetyDto } from '@baladna/shared';
+import { bulkEnabledSchema, daysSince, fieldErrors, safetyCounterCreateSchema, safetySchema, type BulkEnabledResult, type PlaceKind, type PlaceSet, type SafetyDto } from '@baladna/shared';
 import type { SafetyCounter } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
@@ -44,7 +44,8 @@ async function entityCounter(organizationId: string): Promise<SafetyCounter> {
 export async function safetyFor(organizationId: string, place: PlaceSet | 'ALL'): Promise<SafetyCounter> {
   const general = await entityCounter(organizationId);
   if (place === 'ALL') return general;
-  const counters = await prisma.safetyCounter.findMany({ where: { organizationId, placeKind: { not: 'ENTITY' } } });
+  // Un compteur de lieu désactivé est ignoré : l'écran passe au niveau au-dessus.
+  const counters = await prisma.safetyCounter.findMany({ where: { organizationId, placeKind: { not: 'ENTITY' }, visible: true } });
   const find = (kind: PlaceKind, ids: string[]) => counters.find((c) => c.placeKind === kind && ids.includes(c.placeId ?? ''));
   return find('location', place.locationIds) ?? find('zone', place.zoneIds) ?? find('area', place.areaIds) ?? general;
 }
@@ -160,6 +161,26 @@ safetyRouter.post('/:id/accident', requirePermission('safety.manage'), async (re
   await audit(req, 'ACCIDENT', 'SafetyCounter', before.id, { lieu: before.placeKind, endedStreakDays: streak, recordDays: updated.recordDays });
   notifyPlayers();
   res.json(toDto(req, updated));
+});
+
+/** Activer / désactiver l'affichage d'un ou plusieurs compteurs (seulement ceux que l'on gère). */
+safetyRouter.post('/bulk-enabled', requirePermission('safety.manage'), async (req, res) => {
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const rows = await prisma.safetyCounter.findMany({ where: { id: { in: ids }, organizationId: req.orgId! } });
+  const allowed = rows.filter((c) => canManage(req, c));
+  const changed = allowed.filter((c) => c.visible !== enabled);
+  if (changed.length) {
+    await prisma.safetyCounter.updateMany({ where: { id: { in: changed.map((c) => c.id) } }, data: { visible: enabled } });
+    for (const c of changed) await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'SafetyCounter', c.id, { lieu: c.placeKind });
+    notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: allowed.length, skipped: ids.length - allowed.length };
+  res.json(body);
 });
 
 safetyRouter.delete('/:id', requirePermission('safety.manage'), async (req, res) => {

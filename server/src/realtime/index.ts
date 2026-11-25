@@ -46,6 +46,8 @@ export function setupRealtime(httpServer: HttpServer): Server {
     connectedScreens.set(screenId, (connectedScreens.get(screenId) ?? 0) + 1);
     const ip = cleanIp((socket.handshake.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? socket.handshake.address);
     await prisma.screen.updateMany({ where: { id: screenId }, data: { lastSeenAt: new Date(), ipAddress: ip } });
+    // Historique de supervision : l'écran est de retour, on note l'heure de reconnexion.
+    await prisma.screenOutage.updateMany({ where: { screenId, endedAt: null }, data: { endedAt: new Date() } });
     notifyAdmins();
 
     socket.on(PLAYER_EVENTS.heartbeat, async (payload: Partial<HeartbeatPayload> | undefined) => {

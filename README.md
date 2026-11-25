@@ -110,6 +110,10 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   ligne), disponibilité, répartition par zone et par emplacement, et détail de chaque écran
   (zone, emplacement, hors ligne depuis…, dernier signal, adresse IP). Mise à jour en direct ;
   la pastille du menu indique le nombre d'écrans hors ligne.
+  **Historique des déconnexions** : chaque coupure d'un écran est enregistrée (date et heure de
+  déconnexion = dernier signal reçu, date et heure de reconnexion, durée), avec filtre par période
+  (24 h, 7 jours, 30 jours) et par écran, et export Excel / CSV. Le serveur vérifie les écrans
+  toutes les 30 secondes ; l'historique est conservé 30 jours puis supprimé automatiquement.
 - **Adresses IP autorisées** (*Écrans et zones*, réservé aux administrateurs de toutes les
   entités) : seuls les appareils dont l'adresse IP (ou plage, ex. `41.200.10.0/24`) figure dans
   la liste peuvent afficher un code d'appairage. En local : `127.0.0.1` et `::1`. Une fois dans le
@@ -140,6 +144,13 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   concerne (emplacement, puis zone, puis area, sinon le compteur général), calculé chaque jour même
   hors ligne. Bouton « Déclarer un accident », record, correction manuelle. Un utilisateur limité
   à certains lieux ne gère que les compteurs de ses lieux (le compteur général reste en lecture).
+- **Activer / désactiver l'affichage** (annonces, proverbes, idées du jour, lauréats « employé
+  du mois », compteurs « jours sans accident ») : un bouton marche / arrêt par élément, ou des
+  cases à cocher avec « Tout sélectionner » pour en activer ou désactiver plusieurs en une fois.
+  Un élément désactivé est retiré des écrans sans être supprimé : une annonce garde sa validation,
+  un lauréat reste désigné ; un compteur de lieu désactivé laisse ses écrans afficher le compteur
+  du lieu au-dessus. Réservé à qui peut valider / publier (annonces), décider (employé du mois) ou
+  gérer les éléments concernés, dans son périmètre.
 - **Mise en veille planifiée** : plannings hebdomadaires (plages pouvant passer
   minuit), affectés à une zone ou à un écran ; écran noir hors des plages ; une alerte urgente
   réveille l'écran ; état « En veille » dans la supervision.

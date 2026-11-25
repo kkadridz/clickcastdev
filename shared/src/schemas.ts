@@ -343,6 +343,13 @@ export const safetySchema = z.object({
 });
 
 /** Nouveau compteur pour un lieu (area, zone ou emplacement exact). */
+/** Activation / désactivation de l'affichage de plusieurs éléments à la fois. */
+export const bulkEnabledSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, 'Sélectionnez au moins un élément').max(1000),
+  enabled: z.boolean(),
+});
+export type BulkEnabledInput = z.infer<typeof bulkEnabledSchema>;
+
 export const safetyCounterCreateSchema = z.object({
   placeKind: z.enum(['area', 'zone', 'location']),
   placeId: z.string().min(1, 'Choisissez un lieu'),

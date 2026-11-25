@@ -34,6 +34,8 @@ import { useT } from '../i18n';
 import { ImageUpload } from '../ImageUpload';
 import { PublishActions } from '../PublishActions';
 import { SlidePreview } from '../SlidePreview';
+import { FullScreenPreviewButton } from '../FullScreenPreview';
+import { Slide } from '../../slides';
 import { Alert, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { useOrg } from '../org';
 import { TargetField } from '../ZoneTargetField';
@@ -309,6 +311,11 @@ export function FormPage() {
             {/* L'aperçu reste dans le sens de l'annonce (et non celui de l'interface). */}
             <div dir="ltr">{preview && <SlidePreview content={preview} />}</div>
             <p className="mt-2 text-xs text-slate-500">{t('L’aperçu se met à jour pendant la saisie.')}</p>
+            {preview && (
+              <FullScreenPreviewButton className="mt-3 w-full justify-center">
+                <Slide content={preview} now={new Date()} />
+              </FullScreenPreviewButton>
+            )}
           </Card>
 
           <PublishActions

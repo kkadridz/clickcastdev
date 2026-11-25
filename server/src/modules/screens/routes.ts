@@ -18,11 +18,13 @@ import { Router, type Request, type Response } from 'express';
 import {
   fieldErrors,
   OFFLINE_AFTER_MS,
+  OUTAGE_HISTORY_DAYS,
   pairScreenSchema,
   PLAYER_EVENTS,
   screenUpdateSchema,
   zoneSchema,
   type ScreenDto,
+  type ScreenOutageDto,
   type ZoneDto,
 } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
@@ -112,6 +114,43 @@ export async function offlineScreensCount(req: Request): Promise<number> {
 
 screensRouter.get('/', requirePermission('screens.view', 'screens.manage'), async (req, res) => {
   res.json(await visibleScreens(req));
+});
+
+/**
+ * Historique des déconnexions (30 derniers jours au plus) des écrans visibles par l'utilisateur.
+ * ?days=1..30 (30 par défaut) · ?screenId=… pour un seul écran.
+ */
+screensRouter.get('/outages', requirePermission('screens.view', 'screens.manage'), async (req, res) => {
+  const days = Math.min(OUTAGE_HISTORY_DAYS, Math.max(1, Number(req.query.days) || OUTAGE_HISTORY_DAYS));
+  const since = new Date(Date.now() - days * 24 * 3600_000);
+  const screenId = typeof req.query.screenId === 'string' && req.query.screenId ? req.query.screenId : undefined;
+  const rows = await prisma.screenOutage.findMany({
+    where: {
+      organizationId: req.orgId!,
+      ...(screenId && { screenId }),
+      // Déconnexions encore en cours, ou terminées pendant la période.
+      OR: [{ endedAt: null }, { endedAt: { gte: since } }],
+    },
+    include: { screen: { include: screenInclude } },
+    orderBy: { startedAt: 'desc' },
+    take: 2000,
+  });
+  const seen = (s: { zoneId: string | null; locationId: string | null }) =>
+    req.access!.coversScreen('screens.view', req.orgId!, s) || req.access!.coversScreen('screens.manage', req.orgId!, s);
+  const now = Date.now();
+  const body: ScreenOutageDto[] = rows
+    .filter((o) => seen(o.screen))
+    .map((o) => ({
+      id: o.id,
+      screen: { id: o.screen.id, name: o.screen.name },
+      area: o.screen.zone?.area ?? null,
+      zone: o.screen.zone ? { id: o.screen.zone.id, name: o.screen.zone.name } : null,
+      location: o.screen.location,
+      startedAt: o.startedAt.toISOString(),
+      endedAt: o.endedAt?.toISOString() ?? null,
+      durationSec: Math.max(0, Math.round(((o.endedAt?.getTime() ?? now) - o.startedAt.getTime()) / 1000)),
+    }));
+  res.json(body);
 });
 
 screensRouter.post('/pair', requirePermission('screens.manage'), async (req, res) => {

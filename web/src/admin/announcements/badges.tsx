@@ -31,7 +31,8 @@ export function StatusBadge({ status }: { status: ContentStatus }) {
 }
 
 /** Pour un contenu validé : est-il à l'écran maintenant, programmé ou terminé ? */
-export function broadcastState(c: ContentDto, now = new Date()): 'live' | 'scheduled' | 'ended' | null {
+export function broadcastState(c: ContentDto, now = new Date()): 'live' | 'scheduled' | 'ended' | 'disabled' | null {
+  if (!c.enabled) return 'disabled';
   if (c.status !== 'APPROVED') return null;
   if (new Date(c.startAt) > now) return 'scheduled';
   if (c.endAt && new Date(c.endAt) < now) return 'ended';
@@ -47,6 +48,7 @@ export function BroadcastBadge({ content }: { content: ContentDto }) {
         <span className="size-1.5 animate-pulse rounded-full bg-white" /> {t('À l’écran')}
       </Badge>
     );
+  if (state === 'disabled') return <Badge className="bg-amber-100 text-amber-800">{t('Affichage désactivé')}</Badge>;
   if (state === 'scheduled') return <Badge className="bg-sky-100 text-sky-800">{t('Programmée')}</Badge>;
   if (state === 'ended') return <Badge className="bg-slate-100 text-slate-500">{t('Terminée')}</Badge>;
   return null;

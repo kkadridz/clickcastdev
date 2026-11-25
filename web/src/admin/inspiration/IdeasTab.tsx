@@ -27,6 +27,8 @@ import { describePlaces, placesToTarget, TargetField, targetToPlaces, type Targe
 import { useT } from '../i18n';
 import { ImageUpload } from '../ImageUpload';
 import { ScaledSlide } from '../SlidePreview';
+import { FullScreenPreviewButton } from '../FullScreenPreview';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { Alert, Badge, Button, Card, Field, inputClass, Spinner } from '../ui';
 import type { SaveSettings } from './InspirationPage';
 
@@ -46,14 +48,23 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
   }, [t]);
   useEffect(load, [load]);
 
-  async function toggle(i: DailyIdeaDto) {
+  // Sélection multiple (seulement les idées de son périmètre) : activer / désactiver en une fois.
+  const selection = useSelection(ideas?.filter((i) => i.canEdit).map((i) => i.id) ?? []);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
     try {
-      await api(`/inspiration/ideas/${i.id}`, { method: 'PUT', body: { ...i, active: !i.active } });
+      setMessage({ kind: 'success', text: await applyEnabled('/inspiration/ideas/bulk-enabled', ids, enabled, t) });
+      selection.clear();
       load();
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Opération impossible') });
+    } finally {
+      setBulkBusy(false);
     }
   }
+  const toggle = (i: DailyIdeaDto) => setEnabled([i.id], !i.active);
   async function remove(i: DailyIdeaDto) {
     if (!confirm(t('Supprimer cette idée ?'))) return;
     await api(`/inspiration/ideas/${i.id}`, { method: 'DELETE' }).catch(() => undefined);
@@ -104,9 +115,12 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
           ) : ideas.length === 0 ? (
             <p className="py-6 text-center text-sm text-slate-500">{t('Aucune idée retenue pour le moment.')}</p>
           ) : (
+            <>
+            <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
             <ul className="divide-y divide-slate-100">
               {ideas.map((i) => (
-                <li key={i.id} className={cn('flex flex-wrap items-start gap-3 py-3', !i.active && 'opacity-50')}>
+                <li key={i.id} className={cn('flex flex-wrap items-start gap-3 py-3', !i.active && 'opacity-50', selection.has(i.id) && 'bg-brand/5')}>
+                  <SelectBox checked={selection.has(i.id)} onChange={() => selection.toggle(i.id)} disabled={!i.canEdit} label={t('Sélectionner cette idée')} />
                   <Lightbulb className="mt-0.5 size-5 shrink-0 text-gold-dark" />
                   <div className="min-w-0 flex-1">
                     <p dir="auto" className="font-medium text-slate-800">
@@ -126,7 +140,13 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
                       )}
                     </p>
                   </div>
-                  {onScreen(i) ? <Badge className="bg-emerald-600 text-white">{t('À l’écran')}</Badge> : <Badge className="bg-slate-100 text-slate-500">{t('Pas à l’écran')}</Badge>}
+                  {!i.active ? (
+                    <Badge className="bg-amber-100 text-amber-800">{t('Affichage désactivé')}</Badge>
+                  ) : onScreen(i) ? (
+                    <Badge className="bg-emerald-600 text-white">{t('À l’écran')}</Badge>
+                  ) : (
+                    <Badge className="bg-slate-100 text-slate-500">{t('Pas à l’écran')}</Badge>
+                  )}
                   <div className={cn('flex', !i.canEdit && 'hidden')}>
                     <Button variant="ghost" className="px-2.5" title={i.active ? t('Désactiver') : t('Activer')} onClick={() => void toggle(i)}>
                       <Power className={cn('size-4', i.active ? 'text-emerald-600' : 'text-slate-400')} />
@@ -141,6 +161,7 @@ export function IdeasTab({ settings, save }: { settings: InspirationSettingsDto;
                 </li>
               ))}
             </ul>
+            </>
           )}
         </div>
       </Card>
@@ -322,6 +343,15 @@ function IdeaForm({
     }
   }
 
+  // Diapositive telle qu'elle s'affichera (aperçu réduit et aperçu plein écran).
+  const ideaSlide = (
+    <IdeaSlide
+      idea={{ id: 'preview', text: d.text || '…', employeeName: d.employeeName, department: d.department, language: d.language }}
+      email={settings.ideaEmail}
+      qrImageUrl={settings.qrImageUrl}
+    />
+  );
+
   return (
     <form onSubmit={submit} noValidate className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 lg:grid-cols-2">
       <div className="space-y-4">
@@ -366,13 +396,8 @@ function IdeaForm({
       </div>
       <div>
         <p className="mb-2 text-sm font-medium text-slate-700">{t('Aperçu à l’écran')}</p>
-        <ScaledSlide>
-          <IdeaSlide
-            idea={{ id: 'preview', text: d.text || '…', employeeName: d.employeeName, department: d.department, language: d.language }}
-            email={settings.ideaEmail}
-            qrImageUrl={settings.qrImageUrl}
-          />
-        </ScaledSlide>
+        <ScaledSlide>{ideaSlide}</ScaledSlide>
+        <FullScreenPreviewButton className="mt-3">{ideaSlide}</FullScreenPreviewButton>
       </div>
     </form>
   );

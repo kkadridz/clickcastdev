@@ -175,3 +175,5 @@ export const SCREEN_LOCATIONS = ['Production', 'Cantine', 'Entrée', 'Bureaux', 
 /** Supervision : intervalle du signal de vie et délai avant "hors ligne". */
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const OFFLINE_AFTER_MS = 120_000;
+/** Durée de conservation de l'historique des déconnexions d'écrans (jours). */
+export const OUTAGE_HISTORY_DAYS = 30;

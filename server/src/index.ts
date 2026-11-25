@@ -9,6 +9,7 @@ import { scheduleMediaCleanup } from './media/cleanup';
 import { recoverInterruptedVideos } from './media/videos';
 import { ensureSystemRoles } from './modules/access/access';
 import { scheduleScreenCleanup } from './modules/screens/routes';
+import { watchScreenOutages } from './modules/screens/outages';
 import { scheduleCalendarSync } from './modules/suggestions/calendarSync';
 import { scheduleProverbSync } from './modules/inspiration/routes';
 import { setupRealtime } from './realtime';
@@ -21,6 +22,8 @@ await recoverInterruptedVideos();
 scheduleMediaCleanup();
 // Demandes d'appairage jamais utilisées (supprimées après 24 h).
 scheduleScreenCleanup();
+// Supervision : historique des déconnexions / reconnexions des écrans (gardé 30 jours).
+watchScreenOutages();
 // Suggestions de contenu : vérification du calendrier en ligne chaque matin.
 scheduleCalendarSync();
 // Proverbes : citations en ligne chaque matin (entités qui l'ont activé).

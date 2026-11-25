@@ -69,7 +69,9 @@ export interface ContentDto extends Omit<PlayerContent, 'persons'>, TargetDto {
   createdAt: string;
   updatedAt: string;
   /** Actions permises à l'utilisateur connecté (calculées par le serveur). */
-  can: { edit: boolean; delete: boolean; approve: boolean; publish: boolean };
+  /** Affichage activé (false = retiré des écrans sans être supprimé). */
+  enabled: boolean;
+  can: { edit: boolean; delete: boolean; approve: boolean; publish: boolean; toggle: boolean };
 }
 
 /** Média envoyé. */
@@ -325,6 +327,30 @@ export interface ZoneDto {
   description: string | null;
   screenCount: number;
   sleepSchedule: { id: string; name: string } | null;
+}
+
+/** Résultat d'une activation / désactivation groupée. */
+export interface BulkEnabledResult {
+  /** Éléments modifiés */
+  updated: number;
+  /** Éléments ignorés (hors de votre périmètre ou introuvables) */
+  skipped: number;
+}
+
+/** Une déconnexion d'écran (historique de 30 jours). */
+export interface ScreenOutageDto {
+  id: string;
+  screen: { id: string; name: string };
+  /** Lieu de l'écran (au moment de la consultation) */
+  area: { id: string; name: string } | null;
+  zone: { id: string; name: string } | null;
+  location: { id: string; name: string } | null;
+  /** Déconnexion (dernier signal reçu) */
+  startedAt: string;
+  /** Reconnexion (null = toujours hors ligne) */
+  endedAt: string | null;
+  /** Durée en secondes (jusqu'à maintenant si toujours hors ligne) */
+  durationSec: number;
 }
 
 export interface ScreenDto {
@@ -663,5 +689,7 @@ export interface NominationDto {
   displayFrom: string | null;
   displayUntil: string | null;
   /** Actions permises à l'utilisateur connecté. */
+  /** Affichage du lauréat activé (false = retiré des écrans sans annuler la décision). */
+  displayEnabled: boolean;
   can: { edit: boolean; delete: boolean; decide: boolean };
 }

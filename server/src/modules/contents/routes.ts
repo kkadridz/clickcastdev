@@ -10,6 +10,7 @@
  *  DELETE /api/contents/:id                       suppression
  *  POST   /api/contents/:id/approve               validation
  *  POST   /api/contents/:id/reject                refus avec motif
+ *  POST   /api/contents/bulk-enabled              activer / désactiver l'affichage de plusieurs contenus
  *
  * Droits (voir shared/src/permissions.ts) : chaque action exige le privilège
  * correspondant (ex. announcements.approve) sur TOUTES les zones visées par
@@ -25,11 +26,13 @@
 import { Router, type Request, type Response } from 'express';
 import {
   announcementInputSchema,
+  bulkEnabledSchema,
   CONTENT_KINDS,
   fieldErrors,
   rejectSchema,
   videoInputSchema,
   type AnnouncementData,
+  type BulkEnabledResult,
   type ContentKind,
   type ContentStatsDto,
   type SaveAction,
@@ -358,6 +361,29 @@ async function review(req: Request, res: Response, approve: boolean) {
   if (approve || existing.status === 'APPROVED') notifyPlayers();
   res.json(toContentDto(updated, req.access!));
 }
+
+// --- Activer / désactiver l'affichage (un ou plusieurs contenus) -------------------
+// Le contenu reste tel quel (validation comprise) : il est seulement retiré des écrans ou remis.
+contentsRouter.post('/bulk-enabled', async (req, res) => {
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const items = await prisma.content.findMany({ where: { id: { in: ids }, ...visibleInOrg(req.orgId!) }, include: contentInclude });
+  const allowed = items.filter((c) => req.access!.canSee(perm(c.kind, 'view'), req.orgId!, targetOf(c)) && contentRights(c, req.access!).toggle);
+  const changed = allowed.filter((c) => c.enabled !== enabled);
+  if (changed.length) {
+    await prisma.content.updateMany({ where: { id: { in: changed.map((c) => c.id) } }, data: { enabled } });
+    for (const c of changed) {
+      await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'Content', c.id, { kind: c.kind, title: c.title }, undefined, c.organizationId);
+    }
+    if (changed.some((c) => c.status === 'APPROVED')) notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: allowed.length, skipped: ids.length - allowed.length };
+  res.json(body);
+});
 
 contentsRouter.post('/:id/approve', (req, res) => review(req, res, true));
 contentsRouter.post('/:id/reject', (req, res) => review(req, res, false));

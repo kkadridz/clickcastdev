@@ -24,6 +24,8 @@ import { cn } from '../../slides/parts';
 import { ProverbSlide } from '../../slides/special';
 import { useT } from '../i18n';
 import { ScaledSlide } from '../SlidePreview';
+import { FullScreenPreviewButton } from '../FullScreenPreview';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { Alert, Badge, Button, Card, Field, inputClass, Spinner } from '../ui';
 import type { SaveSettings } from './InspirationPage';
 
@@ -32,7 +34,7 @@ type Message = { kind: 'success' | 'error' | 'info'; text: string } | null;
 export function ProverbsTab({ settings, save }: { settings: InspirationSettingsDto; save: SaveSettings }) {
   const { t, fmtDate } = useT();
   const [data, setData] = useState<ProverbListDto | null>(null);
-  const [filters, setFilters] = useState<{ q: string; language: '' | Language; source: '' | ProverbSource }>({ q: '', language: '', source: '' });
+  const [filters, setFilters] = useState<{ q: string; language: '' | Language; source: '' | ProverbSource; active: '' | '1' | '0' }>({ q: '', language: '', source: '', active: '' });
   const [editing, setEditing] = useState<ProverbDto | 'new' | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export function ProverbsTab({ settings, save }: { settings: InspirationSettingsD
     if (filters.q) query.set('q', filters.q);
     if (filters.language) query.set('language', filters.language);
     if (filters.source) query.set('source', filters.source);
+    if (filters.active) query.set('active', filters.active);
     api<ProverbListDto>(`/inspiration/proverbs?${query}`)
       .then(setData)
       .catch((e) => setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Chargement impossible') }));
@@ -73,6 +76,15 @@ export function ProverbsTab({ settings, save }: { settings: InspirationSettingsD
     void run('excel', async () => {
       const r = await apiUpload<ProverbImportResult>('/inspiration/proverbs/import', file);
       return `${t('Import terminé :')} ${importText(r)}`;
+    });
+
+  // Sélection multiple : activer / désactiver plusieurs proverbes en une fois.
+  const selection = useSelection(data?.items.map((p) => p.id) ?? []);
+  const setEnabled = (ids: string[], enabled: boolean) =>
+    run('bulk', async () => {
+      const text = await applyEnabled('/inspiration/proverbs/bulk-enabled', ids, enabled, t);
+      selection.clear();
+      return text;
     });
 
   async function toggle(p: ProverbDto) {
@@ -240,6 +252,11 @@ export function ProverbsTab({ settings, save }: { settings: InspirationSettingsD
                 </option>
               ))}
             </select>
+            <select value={filters.active} onChange={(e) => setFilters({ ...filters, active: e.target.value as '' | '1' | '0' })} className={cn(inputClass(), 'w-44')} aria-label={t('État')}>
+              <option value="">{t('Actifs et désactivés')}</option>
+              <option value="1">{t('Actifs')}</option>
+              <option value="0">{t('Désactivés')}</option>
+            </select>
             {filters.source && (
               <Button variant="ghost" className="text-red-600 hover:bg-red-50" disabled={busy !== null} onClick={() => void removeSource(filters.source as ProverbSource)}>
                 <Trash2 className="size-4" /> {t('Tout supprimer')}
@@ -251,15 +268,17 @@ export function ProverbsTab({ settings, save }: { settings: InspirationSettingsD
             <Spinner />
           ) : data.items.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">
-              {filters.q || filters.language || filters.source
+              {filters.q || filters.language || filters.source || filters.active
                 ? t('Aucun proverbe ne correspond à la recherche.')
                 : t('Aucun proverbe pour le moment : ajoutez la bibliothèque, importez un fichier Excel ou saisissez-en un.')}
             </p>
           ) : (
             <>
+              <BulkBar selection={selection} onApply={setEnabled} busy={busy === 'bulk'} />
               <ul className="divide-y divide-slate-100">
                 {data.items.map((p) => (
-                  <li key={p.id} className={cn('flex flex-wrap items-start gap-3 py-3', !p.active && 'opacity-50')}>
+                  <li key={p.id} className={cn('flex flex-wrap items-start gap-3 py-3', !p.active && 'opacity-50', selection.has(p.id) && 'bg-brand/5')}>
+                    <SelectBox checked={selection.has(p.id)} onChange={() => selection.toggle(p.id)} label={t('Sélectionner ce proverbe')} />
                     <div className="min-w-0 flex-1">
                       <p dir="auto" lang={p.language} className="font-medium text-slate-800">
                         {p.text}
@@ -326,6 +345,11 @@ function ProverbForm({ initial, onCancel, onSaved }: { initial: ProverbDto | nul
     }
   }
 
+  // Diapositive telle qu'elle s'affichera (aperçu réduit et aperçu plein écran).
+  const proverbSlide = (
+    <ProverbSlide proverb={{ id: 'preview', text: d.text || '…', author: d.author ?? '', language: d.language, online: initial?.source === 'ONLINE' }} />
+  );
+
   return (
     <form onSubmit={submit} noValidate className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 lg:grid-cols-2">
       <div className="space-y-4">
@@ -358,9 +382,8 @@ function ProverbForm({ initial, onCancel, onSaved }: { initial: ProverbDto | nul
       </div>
       <div>
         <p className="mb-2 text-sm font-medium text-slate-700">{t('Aperçu à l’écran')}</p>
-        <ScaledSlide>
-          <ProverbSlide proverb={{ id: 'preview', text: d.text || '…', author: d.author ?? '', language: d.language, online: initial?.source === 'ONLINE' }} />
-        </ScaledSlide>
+        <ScaledSlide>{proverbSlide}</ScaledSlide>
+        <FullScreenPreviewButton className="mt-3">{proverbSlide}</FullScreenPreviewButton>
       </div>
     </form>
   );

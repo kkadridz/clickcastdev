@@ -83,7 +83,7 @@ async function inspirationFor(orgId: string, now: Date, place: ScreenPlace | 'AL
 /** Lauréats « employé du mois » à afficher en ce moment sur cet écran (selon leurs lieux d'affichage). */
 async function employeesOfMonthFor(orgId: string, now: Date, place: ScreenPlace | 'ALL'): Promise<PlayerEmployeeOfMonth[]> {
   const rows = await prisma.employeeNomination.findMany({
-    where: { organizationId: orgId, status: 'SELECTED', displayFrom: { lte: now }, displayUntil: { gte: now } },
+    where: { organizationId: orgId, status: 'SELECTED', displayEnabled: true, displayFrom: { lte: now }, displayUntil: { gte: now } },
     orderBy: [{ month: 'desc' }, { decidedAt: 'asc' }],
   });
   return rows.filter((r) => placesMatchScreen(parsePlaces(r.displayPlaces), place)).map((r) => ({
@@ -176,6 +176,8 @@ export async function buildSnapshot({ organizationId, place, includePending = fa
     prisma.content.findMany({
       where: {
         status: includePending ? { in: ['APPROVED', 'PENDING'] } : 'APPROVED',
+        // Affichage désactivé par les RH : retiré des écrans.
+        enabled: true,
         startAt: { lte: horizon },
         AND: [
           { OR: [{ endAt: null }, { endAt: { gte: now } }] },

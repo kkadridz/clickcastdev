@@ -1,18 +1,20 @@
 /**
- * Liste des annonces : filtres, recherche, validation, suppression.
+ * Liste des annonces : filtres, recherche, validation, suppression,
+ * activation / désactivation de l'affichage (une annonce ou plusieurs cochées).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
 import type { ContentDto, ContentStatus } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
 import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass, inputClass } from '../ui';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { BroadcastBadge, StatusBadge, TypeBadge } from './badges';
 
-type Filter = 'ALL' | ContentStatus;
+type Filter = 'ALL' | ContentStatus | 'DISABLED';
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'ALL', label: 'Toutes' },
@@ -20,6 +22,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'PENDING', label: 'En attente' },
   { id: 'DRAFT', label: 'Brouillons' },
   { id: 'REJECTED', label: 'Refusées' },
+  { id: 'DISABLED', label: 'Affichage désactivé' },
 ];
 
 export function ListPage() {
@@ -54,14 +57,36 @@ export function ListPage() {
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { ALL: items?.length ?? 0 };
-    for (const i of items ?? []) c[i.status] = (c[i.status] ?? 0) + 1;
+    for (const i of items ?? []) {
+      c[i.status] = (c[i.status] ?? 0) + 1;
+      if (!i.enabled) c.DISABLED = (c.DISABLED ?? 0) + 1;
+    }
     return c;
   }, [items]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (items ?? []).filter((i) => (filter === 'ALL' || i.status === filter) && (!q || i.title.toLowerCase().includes(q)));
+    const matches = (i: ContentDto) => filter === 'ALL' || (filter === 'DISABLED' ? !i.enabled : i.status === filter);
+    return (items ?? []).filter((i) => matches(i) && (!q || i.title.toLowerCase().includes(q)));
   }, [items, filter, search]);
+
+  // Sélection multiple : seulement les annonces dont on peut activer / désactiver l'affichage.
+  const toggleable = useMemo(() => visible.filter((c) => c.can.toggle).map((c) => c.id), [visible]);
+  const selection = useSelection(toggleable);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: 'success', text: await applyEnabled('/contents/bulk-enabled', ids, enabled, t) });
+      selection.clear();
+      await load();
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : t('Action impossible') });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   /** Lance une action sur une annonce, puis recharge la liste. */
   async function run(id: string, action: () => Promise<unknown>, success: string) {
@@ -133,6 +158,8 @@ export function ListPage() {
         </div>
       </div>
 
+      <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
+
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
         {items === null ? (
           <Spinner />
@@ -142,6 +169,7 @@ export function ListPage() {
           <table className="w-full text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
+                <th className="w-10 ps-4 py-3" />
                 <th className="px-4 py-3 text-start">{t('Annonce')}</th>
                 <th className="px-4 py-3 text-start">{t('Période d’affichage')}</th>
                 <th className="px-4 py-3 text-start">{t('Statut')}</th>
@@ -152,7 +180,10 @@ export function ListPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visible.map((c) => (
-                <tr key={c.id} className={cn('align-top hover:bg-slate-50/60', busyId === c.id && 'opacity-50')}>
+                <tr key={c.id} className={cn('align-top hover:bg-slate-50/60', (busyId === c.id || !c.enabled) && 'opacity-60', selection.has(c.id) && 'bg-brand/5')}>
+                  <td className="ps-4 py-3">
+                    {c.can.toggle && <SelectBox checked={selection.has(c.id)} onChange={() => selection.toggle(c.id)} label={t('Sélectionner « {title} »', { title: c.title })} />}
+                  </td>
                   <td className="px-4 py-3">
                     {c.type && <TypeBadge type={c.type} />}
                     <Link to={`/annonces/${c.id}`} className="mt-1 block font-semibold text-slate-800 hover:text-brand">
@@ -204,6 +235,17 @@ export function ListPage() {
                             <X className="size-4" />
                           </Button>
                         </>
+                      )}
+                      {c.can.toggle && (
+                        <Button
+                          variant="ghost"
+                          className="px-2.5"
+                          disabled={bulkBusy}
+                          onClick={() => void setEnabled([c.id], !c.enabled)}
+                          title={c.enabled ? t('Désactiver l’affichage') : t('Activer l’affichage')}
+                        >
+                          <Power className={cn('size-4', c.enabled ? 'text-emerald-600' : 'text-slate-400')} />
+                        </Button>
                       )}
                       <Link to={`/annonces/${c.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                         <Pencil className="size-4" />

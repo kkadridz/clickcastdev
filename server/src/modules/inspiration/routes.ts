@@ -31,6 +31,7 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
 import {
+  bulkEnabledSchema,
   dailyIdeaSchema,
   DEFAULT_IDEA_EMAIL,
   fieldErrors,
@@ -41,6 +42,7 @@ import {
   proverbSchema,
   PROVERB_SOURCES,
   serializePlaces,
+  type BulkEnabledResult,
   type DailyIdeaDto,
   type InspirationSettingsDto,
   type Language,
@@ -229,6 +231,26 @@ inspirationRouter.delete('/proverbs/:id', async (req, res) => {
   await audit(req, 'DELETE', 'Proverb', existing.id, { text: existing.text.slice(0, 80) });
   notifyPlayers();
   res.status(204).end();
+});
+
+/** Activer / désactiver plusieurs proverbes à la fois. */
+inspirationRouter.post('/proverbs/bulk-enabled', async (req, res) => {
+  if (!guardAll(req, res)) return;
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const rows = await prisma.proverb.findMany({ where: { id: { in: ids }, organizationId: req.orgId! }, select: { id: true, active: true } });
+  const changed = rows.filter((r) => r.active !== enabled).map((r) => r.id);
+  if (changed.length) {
+    await prisma.proverb.updateMany({ where: { id: { in: changed } }, data: { active: enabled } });
+    await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'Proverb', null, { count: changed.length });
+    notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: rows.length, skipped: ids.length - rows.length };
+  res.json(body);
 });
 
 inspirationRouter.post('/proverbs/delete-source', async (req, res) => {
@@ -530,6 +552,27 @@ inspirationRouter.put('/ideas/:id', async (req, res) => {
   await audit(req, 'UPDATE', 'DailyIdea', row.id, { text: row.text.slice(0, 80), active: row.active });
   notifyPlayers();
   res.json(toIdeaDto(req, row));
+});
+
+/** Activer / désactiver plusieurs idées à la fois (seulement celles de son périmètre). */
+inspirationRouter.post('/ideas/bulk-enabled', async (req, res) => {
+  if (!guard(req, res)) return;
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const rows = await prisma.dailyIdea.findMany({ where: { id: { in: ids }, organizationId: req.orgId! } });
+  const allowed = rows.filter((i) => coversPlaces(req, parsePlaces(i.places)));
+  const changed = allowed.filter((i) => i.active !== enabled);
+  if (changed.length) {
+    await prisma.dailyIdea.updateMany({ where: { id: { in: changed.map((i) => i.id) } }, data: { active: enabled } });
+    for (const i of changed) await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'DailyIdea', i.id, { text: i.text.slice(0, 80) });
+    notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: allowed.length, skipped: ids.length - allowed.length };
+  res.json(body);
 });
 
 inspirationRouter.delete('/ideas/:id', async (req, res) => {

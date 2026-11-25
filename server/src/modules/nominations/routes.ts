@@ -17,6 +17,7 @@
  */
 import { Router, type Request, type Response } from 'express';
 import {
+  bulkEnabledSchema,
   fieldErrors,
   isEmptyPlaces,
   NOMINATION_REASONS,
@@ -24,6 +25,7 @@ import {
   nominationSchema,
   parsePlaces,
   serializePlaces,
+  type BulkEnabledResult,
   type NominationDto,
   type NominationReason,
   type NominationStatus,
@@ -81,6 +83,7 @@ function toDto(req: Request, r: Row): NominationDto {
     decisionNote: r.decisionNote,
     displayFrom: iso(r.displayFrom),
     displayUntil: iso(r.displayUntil),
+    displayEnabled: r.displayEnabled,
     can: { edit: canEditRow(req, r), delete: canEditRow(req, r), decide: decidesFor(req, r) },
   };
 }
@@ -195,6 +198,27 @@ nominationsRouter.delete('/:id', async (req, res) => {
   res.status(204).end();
 });
 
+/** Activer / désactiver l'affichage d'un ou plusieurs lauréats (sans annuler la décision). */
+nominationsRouter.post('/bulk-enabled', async (req, res) => {
+  if (!canDecide(req)) return forbidden(res);
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const rows = await prisma.employeeNomination.findMany({ where: { id: { in: ids }, organizationId: req.orgId!, status: 'SELECTED' } });
+  const allowed = rows.filter((r) => decidesFor(req, r));
+  const changed = allowed.filter((r) => r.displayEnabled !== enabled);
+  if (changed.length) {
+    await prisma.employeeNomination.updateMany({ where: { id: { in: changed.map((r) => r.id) } }, data: { displayEnabled: enabled } });
+    for (const r of changed) await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'EmployeeNomination', r.id, { name: r.fullName, month: r.month });
+    notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: allowed.length, skipped: ids.length - allowed.length };
+  res.json(body);
+});
+
 nominationsRouter.post('/:id/decision', async (req, res) => {
   if (!canDecide(req)) return forbidden(res);
   const existing = await load(req, res);
@@ -227,6 +251,8 @@ nominationsRouter.post('/:id/decision', async (req, res) => {
       displayFrom: status === 'SELECTED' && displayFrom ? new Date(displayFrom) : null,
       displayUntil: status === 'SELECTED' && displayUntil ? new Date(displayUntil) : null,
       displayPlaces: status === 'SELECTED' ? serializePlaces(displayPlaces) : '',
+      // Une nouvelle désignation remet l'affichage en marche.
+      displayEnabled: true,
     },
     include,
   });

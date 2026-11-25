@@ -8,11 +8,12 @@
  * certains lieux ne modifie que les compteurs de ses lieux.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Layers, MapPin, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Layers, MapPin, Plus, Power, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { buildPlacesIndex, fieldErrors, safetySchema, type PlaceKind, type SafetyDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { toDateInput } from '../announcements/formState';
 import { useAccess } from '../auth';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { useOrg } from '../org';
 import { usePlaces } from '../realtime';
 import { useT } from '../i18n';
@@ -35,6 +36,23 @@ export function SafetyPage() {
       .catch((e) => setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Chargement impossible') }));
   }, [t]);
   useEffect(load, [load]);
+
+  // Activer / désactiver l'affichage de plusieurs compteurs (ceux que l'on gère).
+  const selection = useSelection((counters ?? []).filter((c) => c.canManage).map((c) => c.id));
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: 'success', text: await applyEnabled('/safety/bulk-enabled', ids, enabled, t) });
+      selection.clear();
+      load();
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Action impossible') });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   if (places) access.withPlaces(buildPlacesIndex(places.zones, places.locations));
 
@@ -85,8 +103,19 @@ export function SafetyPage() {
         </Alert>
       )}
 
+      <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
+
       {counters.map((c) => (
-        <CounterCard key={c.id} counter={c} name={placeName(c)} onChanged={load} onMessage={setMessage} />
+        <CounterCard
+          key={c.id}
+          counter={c}
+          name={placeName(c)}
+          onChanged={load}
+          onMessage={setMessage}
+          selected={selection.has(c.id)}
+          onSelect={() => selection.toggle(c.id)}
+          onToggle={() => void setEnabled([c.id], !c.visible)}
+        />
       ))}
 
       {can('safety.manage') && places && (
@@ -129,7 +158,23 @@ export function SafetyPage() {
 }
 
 /** Un compteur : affichage, déclaration d'accident, correction. */
-function CounterCard({ counter, name, onChanged, onMessage }: { counter: SafetyDto; name: string; onChanged: () => void; onMessage: (m: Message) => void }) {
+function CounterCard({
+  counter,
+  name,
+  onChanged,
+  onMessage,
+  selected,
+  onSelect,
+  onToggle,
+}: {
+  counter: SafetyDto;
+  name: string;
+  onChanged: () => void;
+  onMessage: (m: Message) => void;
+  selected: boolean;
+  onSelect: () => void;
+  onToggle: () => void;
+}) {
   const { t, fmtDate } = useT();
   const [form, setForm] = useState({ lastAccidentAt: toDateInput(counter.lastAccidentAt), recordDays: String(counter.recordDays), visible: counter.visible });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -175,8 +220,11 @@ function CounterCard({ counter, name, onChanged, onMessage }: { counter: SafetyD
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-      <div className={`flex flex-wrap items-center gap-6 p-6 text-white ${general ? 'bg-gradient-to-br from-emerald-600 to-emerald-800' : 'bg-gradient-to-br from-teal-600 to-teal-800'}`}>
+    <section className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs ${selected ? 'ring-2 ring-brand/50' : ''}`}>
+      <div
+        className={`flex flex-wrap items-center gap-6 p-6 text-white ${general ? 'bg-gradient-to-br from-emerald-600 to-emerald-800' : 'bg-gradient-to-br from-teal-600 to-teal-800'} ${counter.visible ? '' : 'opacity-60 grayscale'}`}
+      >
+        {counter.canManage && <SelectBox checked={selected} onChange={onSelect} label={t('Sélectionner le compteur de « {name} »', { name })} />}
         <Icon className="size-14 shrink-0" strokeWidth={1.6} />
         <div className="min-w-0">
           <div className="text-sm font-semibold tracking-wide uppercase opacity-85">{general ? t('Compteur général') : t('Compteur du lieu')}</div>
@@ -190,7 +238,11 @@ function CounterCard({ counter, name, onChanged, onMessage }: { counter: SafetyD
           <div className="text-xs tracking-wide uppercase opacity-80">{t('Record')}</div>
           <div className="text-3xl font-extrabold tabular-nums">{record}</div>
           <div className="mt-1 text-xs opacity-80">{t('Dernier accident : {date}', { date: fmtDate(counter.lastAccidentAt, { dateStyle: 'long' }) })}</div>
-          {!counter.visible && <div className="mt-1 rounded bg-black/25 px-2 py-0.5 text-xs">{t('Masqué sur les écrans')}</div>}
+          {!counter.visible && (
+            <div className="mt-1 rounded bg-black/25 px-2 py-0.5 text-xs">
+              {general ? t('Affichage désactivé') : t('Affichage désactivé : ses écrans affichent le compteur du lieu au-dessus')}
+            </div>
+          )}
         </div>
       </div>
 
@@ -209,6 +261,9 @@ function CounterCard({ counter, name, onChanged, onMessage }: { counter: SafetyD
             </Button>
             <Button variant="secondary" onClick={() => setEditing((e) => !e)}>
               {t('Corriger le compteur')}
+            </Button>
+            <Button variant="secondary" className={counter.visible ? 'text-amber-700' : 'text-emerald-700'} onClick={onToggle}>
+              <Power className="size-4" /> {counter.visible ? t('Désactiver l’affichage') : t('Activer l’affichage')}
             </Button>
             {!general && (
               <Button

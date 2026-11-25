@@ -6,7 +6,7 @@
  *  - Un manager ne voit que ses propres propositions et leur état.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Check, ChevronLeft, ChevronRight, MapPin, Pencil, Plus, RotateCcw, Trash2, Trophy, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, MapPin, Pencil, Plus, Power, RotateCcw, Trash2, Trophy, X } from 'lucide-react';
 import {
   buildPlacesIndex,
   fieldErrors,
@@ -33,6 +33,8 @@ import { PlacePicker } from '../PlacePicker';
 import { usePlaces } from '../realtime';
 import { describePlaces, placesToTarget, TargetField, targetToPlaces } from '../ZoneTargetField';
 import { ScaledSlide } from '../SlidePreview';
+import { FullScreenPreviewButton } from '../FullScreenPreview';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { Alert, Badge, Button, Card, Field, inputClass, Spinner } from '../ui';
 
 type Message = { kind: 'success' | 'error'; text: string } | null;
@@ -80,6 +82,23 @@ export function NominationsPage() {
   };
   const winners = items?.filter((n) => n.status === 'SELECTED') ?? [];
   const others = items?.filter((n) => n.status !== 'SELECTED') ?? [];
+
+  // Lauréats : activer / désactiver leur affichage (un ou plusieurs) sans annuler la décision.
+  const selection = useSelection(winners.filter((n) => n.can.decide).map((n) => n.id));
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: 'success', text: await applyEnabled('/nominations/bulk-enabled', ids, enabled, t) });
+      selection.clear();
+      load();
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof ApiError ? e.message : t('Opération impossible') });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -144,8 +163,20 @@ export function NominationsPage() {
               <p className="py-4 text-center text-sm text-slate-500">{t('Aucun lauréat désigné pour ce mois.')}</p>
             ) : (
               <div className="space-y-4">
+                <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
                 {winners.map((n) => (
-                  <NominationCard key={n.id} n={n} onEdit={() => setEditing(n)} onChanged={load} onMessage={setMessage} />
+                  <NominationCard
+                    key={n.id}
+                    n={n}
+                    onEdit={() => setEditing(n)}
+                    onChanged={load}
+                    onMessage={setMessage}
+                    display={
+                      n.can.decide
+                        ? { selected: selection.has(n.id), onSelect: () => selection.toggle(n.id), onToggle: () => void setEnabled([n.id], !n.displayEnabled), busy: bulkBusy }
+                        : undefined
+                    }
+                  />
                 ))}
               </div>
             )}
@@ -181,7 +212,27 @@ function defaultDisplay(month: string) {
   return { from: toDateTimeInput(now.toISOString()), until: toDateTimeInput(until.toISOString()) };
 }
 
-function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto; onEdit: () => void; onChanged: () => void; onMessage: (m: Message) => void }) {
+/** Lauréat : case de sélection et bouton marche / arrêt de l'affichage. */
+interface DisplayControls {
+  selected: boolean;
+  onSelect: () => void;
+  onToggle: () => void;
+  busy: boolean;
+}
+
+function NominationCard({
+  n,
+  onEdit,
+  onChanged,
+  onMessage,
+  display,
+}: {
+  n: NominationDto;
+  onEdit: () => void;
+  onChanged: () => void;
+  onMessage: (m: Message) => void;
+  display?: DisplayControls;
+}) {
   const { t, fmtDate } = useT();
   const { places } = usePlaces();
   const [deciding, setDeciding] = useState<'SELECTED' | 'NOT_SELECTED' | null>(null);
@@ -242,8 +293,9 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
   }
 
   return (
-    <div className={cn('rounded-xl border p-4', n.status === 'SELECTED' ? 'border-gold bg-gold-light/30' : 'border-slate-200')}>
-      <div className="flex flex-wrap items-start gap-4">
+    <div className={cn('rounded-xl border p-4', n.status === 'SELECTED' ? 'border-gold bg-gold-light/30' : 'border-slate-200', display?.selected && 'ring-2 ring-brand/40')}>
+      <div className={cn('flex flex-wrap items-start gap-4', n.status === 'SELECTED' && !n.displayEnabled && 'opacity-60')}>
+        {display && <SelectBox checked={display.selected} onChange={display.onSelect} label={t('Sélectionner {name}', { name: n.fullName })} />}
         <Avatar
           person={{ id: n.id, fullName: n.fullName, photoUrl: n.photoUrl, jobTitle: null, newJobTitle: null, department: null, arrivalDate: null, message: null }}
           size={64}
@@ -256,6 +308,7 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
             </span>
             <Badge className={STATUS_STYLE[n.status]}>{t(NOMINATION_STATUS_LABELS[n.status])}</Badge>
             <Badge className="bg-brand/10 text-brand">{t(NOMINATION_REASON_LABELS[n.reason])}</Badge>
+            {n.status === 'SELECTED' && !n.displayEnabled && <Badge className="bg-amber-100 text-amber-800">{t('Affichage désactivé')}</Badge>}
           </div>
           {(n.jobTitle || n.department) && <p className="text-sm text-slate-600">{[n.jobTitle, n.department].filter(Boolean).join(' · ')}</p>}
           {!isEmptyPlaces(n.workplace) && (
@@ -284,6 +337,17 @@ function NominationCard({ n, onEdit, onChanged, onMessage }: { n: NominationDto;
           )}
         </div>
         <div className="flex flex-wrap gap-1">
+          {display && (
+            <Button
+              variant="ghost"
+              className="px-2.5"
+              disabled={display.busy}
+              title={n.displayEnabled ? t('Désactiver l’affichage') : t('Activer l’affichage')}
+              onClick={display.onToggle}
+            >
+              <Power className={cn('size-4', n.displayEnabled ? 'text-emerald-600' : 'text-slate-400')} />
+            </Button>
+          )}
           {n.can.edit && (
             <Button variant="ghost" className="px-2.5" title={t('Modifier')} onClick={onEdit}>
               <Pencil className="size-4" />
@@ -412,6 +476,22 @@ function NominationForm({ month, initial, onCancel, onSaved }: { month: string; 
     }
   }
 
+  // Diapositive telle qu'elle s'affichera (aperçu réduit et aperçu plein écran).
+  const eomSlide = (
+    <EmployeeOfMonthSlide
+      employee={{
+        id: 'preview',
+        month: d.month,
+        fullName: d.fullName || '…',
+        jobTitle: d.jobTitle ?? '',
+        department: d.department ?? '',
+        photoUrl: d.photoId ? `/api/media/${d.photoId}` : null,
+        reason: (d.reason || 'OTHER') as NominationReason,
+        details: d.details,
+      }}
+    />
+  );
+
   return (
     <Card title={initial ? t('Modifier la proposition') : t('Proposer un employé')}>
       <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-2">
@@ -478,20 +558,8 @@ function NominationForm({ month, initial, onCancel, onSaved }: { month: string; 
         </div>
         <div>
           <p className="mb-2 text-sm font-medium text-slate-700">{t('Aperçu à l’écran (si désigné lauréat)')}</p>
-          <ScaledSlide>
-            <EmployeeOfMonthSlide
-              employee={{
-                id: 'preview',
-                month: d.month,
-                fullName: d.fullName || '…',
-                jobTitle: d.jobTitle ?? '',
-                department: d.department ?? '',
-                photoUrl: d.photoId ? `/api/media/${d.photoId}` : null,
-                reason: (d.reason || 'OTHER') as NominationReason,
-                details: d.details,
-              }}
-            />
-          </ScaledSlide>
+          <ScaledSlide>{eomSlide}</ScaledSlide>
+          <FullScreenPreviewButton className="mt-3">{eomSlide}</FullScreenPreviewButton>
         </div>
       </form>
     </Card>
