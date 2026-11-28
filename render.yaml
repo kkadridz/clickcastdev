@@ -5,9 +5,10 @@ services:
   - type: web
     name: clickcast-api
     runtime: node
-    # « starter » : toujours allumé (le plan gratuit s'endort après 15 min sans visite,
-    # les écrans perdraient alors le temps réel au réveil).
-    plan: starter
+    # « free » : gratuit, sans carte bancaire. Le serveur s'endort après 15 min sans aucune
+    # visite (réveil en ~50 s) ; les écrans demandent leur contenu toutes les 5 min, ce qui le
+    # garde éveillé tant qu'un écran est allumé. Pour la production : « starter » (toujours allumé).
+    plan: free
     # Même région que la base Neon (us-east-2, Ohio) : échanges rapides entre serveur et base.
     region: ohio
     buildCommand: npm ci --include=dev && npm run db:generate -w server
@@ -37,7 +38,7 @@ services:
       # Adresse(s) de l'interface Vercel, ex. https://clickcast.vercel.app
       - key: WEB_ORIGINS
         sync: false
-      # Médias : Cloudflare R2 (compatible S3)
+      # Médias : stockage compatible S3 — Backblaze B2 (gratuit, sans carte) ou Cloudflare R2
       - key: STORAGE_DRIVER
         value: s3
       - key: S3_ENDPOINT
@@ -48,5 +49,6 @@ services:
         sync: false
       - key: S3_SECRET_ACCESS_KEY
         sync: false
+      # Backblaze B2 : la région de l'adresse (ex. us-east-005) ; Cloudflare R2 : auto
       - key: S3_REGION
-        value: auto
+        sync: false
