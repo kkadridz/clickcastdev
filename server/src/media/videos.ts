@@ -143,8 +143,8 @@ export function enqueueVideo(mediaId: string, inputPath: string) {
  */
 export async function recoverInterruptedVideos() {
   const { count } = await prisma.mediaFile.updateMany({
-    where: { kind: 'VIDEO', status: 'PROCESSING' },
-    data: { status: 'FAILED', errorMessage: 'Traitement interrompu (redémarrage du serveur) : renvoyez la vidéo' },
+    where: { kind: { in: ['VIDEO', 'DOCUMENT'] }, status: 'PROCESSING' },
+    data: { status: 'FAILED', errorMessage: 'Traitement interrompu (redémarrage du serveur) : renvoyez le fichier' },
   });
   if (count) console.log(`[vidéo] ${count} traitement(s) interrompu(s) marqué(s) en échec`);
   await mkdir(UPLOAD_TMP_DIR, { recursive: true });

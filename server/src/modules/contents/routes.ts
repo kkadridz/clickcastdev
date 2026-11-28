@@ -2,7 +2,7 @@
  * Gestion des éléments de la rotation : annonces ET vidéos (back-office).
  * Toutes les routes travaillent dans l'entité courante (en-tête X-Organization-Id).
  *
- *  GET    /api/contents?kind=ANNOUNCEMENT|VIDEO   liste (contenus de l'entité + messages de groupe qui la visent)
+ *  GET    /api/contents?kind=ANNOUNCEMENT|VIDEO|DOCUMENT   liste (contenus de l'entité + messages de groupe qui la visent)
  *  GET    /api/contents/stats                     contenus en attente que l'utilisateur peut valider
  *  GET    /api/contents/:id                       détail
  *  POST   /api/contents                           création (annonce, ou vidéo si kind = "VIDEO")
@@ -26,6 +26,7 @@
 import { Router, type Request, type Response } from 'express';
 import {
   announcementInputSchema,
+  documentInputSchema,
   bulkEnabledSchema,
   CONTENT_KINDS,
   DETAIL_KEYS,
@@ -40,6 +41,7 @@ import {
   type BulkEnabledResult,
   type ContentKind,
   type ContentStatsDto,
+  type DocumentData,
   type SaveAction,
   type Target,
   type VideoData,
@@ -62,21 +64,66 @@ contentsRouter.use(requireAuth, requireOrg);
 
 const toDate = (v: string | null) => (v ? new Date(v) : null);
 
-type Parsed = { kind: 'ANNOUNCEMENT'; data: AnnouncementData } | { kind: 'VIDEO'; data: VideoData };
+type Parsed =
+  | { kind: 'ANNOUNCEMENT'; data: AnnouncementData }
+  | { kind: 'VIDEO'; data: VideoData }
+  | { kind: 'DOCUMENT'; data: DocumentData };
 
-/** Lit et valide le formulaire reçu (annonce ou vidéo selon "kind"). */
+/** Lit et valide le formulaire reçu (annonce, vidéo ou présentation selon "kind"). */
 function parseBody(req: Request, res: Response): Parsed | null {
-  const isVideo = (req.body as { kind?: unknown } | undefined)?.kind === 'VIDEO';
-  const parsed = isVideo ? videoInputSchema.safeParse(req.body) : announcementInputSchema.safeParse(req.body);
+  const kind = (req.body as { kind?: unknown } | undefined)?.kind;
+  const parsed =
+    kind === 'VIDEO'
+      ? videoInputSchema.safeParse(req.body)
+      : kind === 'DOCUMENT'
+        ? documentInputSchema.safeParse(req.body)
+        : announcementInputSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
     return null;
   }
-  return isVideo ? { kind: 'VIDEO', data: parsed.data as VideoData } : { kind: 'ANNOUNCEMENT', data: parsed.data as AnnouncementData };
+  if (kind === 'VIDEO') return { kind: 'VIDEO', data: parsed.data as VideoData };
+  if (kind === 'DOCUMENT') return { kind: 'DOCUMENT', data: parsed.data as DocumentData };
+  return { kind: 'ANNOUNCEMENT', data: parsed.data as AnnouncementData };
 }
+
+/** Champs propres aux annonces, vides pour les vidéos et les présentations. */
+const NO_ANNOUNCEMENT_FIELDS = {
+  type: null,
+  body: '',
+  imageId: null,
+  eventAt: null,
+  eventLocation: null,
+  offFrom: null,
+  offTo: null,
+  congratsCategory: null,
+  layout: null,
+  details: null,
+};
 
 /** Champs de la table Content à partir des données validées. */
 async function contentFields(p: Parsed) {
+  if (p.kind === 'DOCUMENT') {
+    const d = p.data;
+    const media = await prisma.mediaFile.findUnique({ where: { id: d.documentId } });
+    return {
+      ...NO_ANNOUNCEMENT_FIELDS,
+      kind: 'DOCUMENT',
+      language: d.language,
+      title: d.title,
+      videoId: null,
+      documentId: d.documentId,
+      advanceMode: d.advanceMode,
+      displayMode: d.displayMode,
+      pageSec: d.pageSec,
+      muted: true,
+      startAt: new Date(d.startAt),
+      endAt: toDate(d.endAt),
+      // Durée à l'écran = pages × délai (recalculée à la fin de la conversion si besoin).
+      durationSec: (media?.pageCount ?? 1) * d.pageSec,
+      priority: d.priority,
+    };
+  }
   if (p.kind === 'VIDEO') {
     const d = p.data;
     const media = await prisma.mediaFile.findUnique({ where: { id: d.videoId } });
@@ -88,6 +135,7 @@ async function contentFields(p: Parsed) {
       body: '',
       imageId: null,
       videoId: d.videoId,
+      documentId: null,
       muted: d.muted,
       startAt: new Date(d.startAt),
       endAt: toDate(d.endAt),
@@ -112,6 +160,7 @@ async function contentFields(p: Parsed) {
     body: d.body,
     imageId: d.imageId,
     videoId: null,
+    documentId: null,
     startAt: new Date(d.startAt),
     endAt: toDate(d.endAt),
     durationSec: d.durationSec,
@@ -129,7 +178,7 @@ async function contentFields(p: Parsed) {
 
 /** Personnes de l'annonce (seulement pour les types qui en ont). */
 function personRows(p: Parsed) {
-  if (p.kind === 'VIDEO') return [];
+  if (p.kind !== 'ANNOUNCEMENT') return [];
   const d = p.data;
   if (!PERSON_TYPES.includes(d.type)) return [];
   return d.persons.map((person, i) => ({
@@ -146,6 +195,12 @@ function personRows(p: Parsed) {
 
 /** Message d'erreur si un média cité n'existe pas (ou plus), sinon null. */
 async function mediaProblem(p: Parsed): Promise<string | null> {
+  if (p.kind === 'DOCUMENT') {
+    const doc = await prisma.mediaFile.findUnique({ where: { id: p.data.documentId } });
+    if (!doc || doc.kind !== 'DOCUMENT') return 'Fichier introuvable : renvoyez-le';
+    if (doc.status === 'FAILED') return doc.errorMessage ?? 'La conversion de ce fichier a échoué : renvoyez-le';
+    return null; // PROCESSING accepté : diffusée automatiquement une fois prête
+  }
   if (p.kind === 'VIDEO') {
     const video = await prisma.mediaFile.findUnique({ where: { id: p.data.videoId } });
     if (!video || video.kind !== 'VIDEO') return 'Vidéo introuvable : renvoyez-la';
@@ -191,9 +246,9 @@ async function prepare(req: Request, res: Response, ownerOrgId: string) {
 
 const auditAction = (action: SaveAction, fallback: string) => (action === 'PUBLISH' ? 'PUBLISH' : action === 'SUBMIT' ? 'SUBMIT' : fallback);
 
-/** Supprime une vidéo (fichiers + fiche) si plus aucun contenu ne l'utilise. */
-async function removeVideoIfUnused(mediaId: string) {
-  if ((await prisma.content.count({ where: { videoId: mediaId } })) > 0) return;
+/** Supprime une vidéo ou une présentation (fichiers + fiche) si plus aucun contenu ne l'utilise. */
+async function removeMediaIfUnused(mediaId: string) {
+  if ((await prisma.content.count({ where: { OR: [{ videoId: mediaId }, { documentId: mediaId }] } })) > 0) return;
   const media = await prisma.mediaFile.findUnique({ where: { id: mediaId } });
   if (!media) return;
   await storage.remove(media.storageKey);
@@ -238,6 +293,7 @@ contentsRouter.get('/stats', async (req, res) => {
   const body: ContentStatsDto = {
     pendingAnnouncements: approvable.filter((c) => c.kind === 'ANNOUNCEMENT').length,
     pendingVideos: approvable.filter((c) => c.kind === 'VIDEO').length,
+    pendingDocuments: approvable.filter((c) => c.kind === 'DOCUMENT').length,
     pendingAlerts: await pendingAlertsCount(req),
     suggestions: await newSuggestionsCount(req),
     offlineScreens: await offlineScreensCount(req),
@@ -289,7 +345,7 @@ contentsRouter.put('/:id', async (req, res) => {
   if (!prepared) return;
   const { parsed, target, status, fields } = prepared;
   if (fields.kind !== existing.kind) {
-    res.status(400).json({ error: 'Impossible de transformer une annonce en vidéo (ou l’inverse)' });
+    res.status(400).json({ error: 'Impossible de changer le genre d’un contenu (annonce, vidéo, présentation)' });
     return;
   }
 
@@ -314,7 +370,8 @@ contentsRouter.put('/:id', async (req, res) => {
     existing.organizationId,
   );
   // Vidéo remplacée : l'ancien fichier est supprimé s'il ne sert plus.
-  if (existing.videoId && existing.videoId !== updated.videoId) await removeVideoIfUnused(existing.videoId);
+  if (existing.videoId && existing.videoId !== updated.videoId) await removeMediaIfUnused(existing.videoId);
+  if (existing.documentId && existing.documentId !== updated.documentId) await removeMediaIfUnused(existing.documentId);
   if (existing.status === 'APPROVED' || updated.status === 'APPROVED') notifyPlayers();
   res.json(toContentDto(updated, req.access!));
 });
@@ -327,7 +384,8 @@ contentsRouter.delete('/:id', async (req, res) => {
     return forbidden(res, existing.status === 'APPROVED' ? 'Un contenu diffusé ne peut être supprimé que par une personne qui peut le valider' : undefined);
   }
   await prisma.content.delete({ where: { id: existing.id } });
-  if (existing.videoId) await removeVideoIfUnused(existing.videoId);
+  if (existing.videoId) await removeMediaIfUnused(existing.videoId);
+  if (existing.documentId) await removeMediaIfUnused(existing.documentId);
   await audit(req, 'DELETE', 'Content', existing.id, { kind: existing.kind, title: existing.title }, undefined, existing.organizationId);
   if (existing.status === 'APPROVED') notifyPlayers();
   res.status(204).end();

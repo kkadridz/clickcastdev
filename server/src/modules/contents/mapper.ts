@@ -5,6 +5,8 @@
 import { parseDetails } from '@baladna/shared';
 import type {
   Access,
+  AdvanceMode,
+  DisplayMode,
   AnnouncementType,
   CongratsCategory,
   ContentDto,
@@ -23,6 +25,7 @@ export const contentInclude = {
   createdBy: { select: { id: true, name: true } },
   validatedBy: { select: { id: true, name: true } },
   video: { select: { id: true, status: true, thumbnailKey: true, durationSec: true } },
+  document: { select: { id: true, status: true, pageCount: true, originalName: true, errorMessage: true } },
   areas: { select: { areaId: true } },
   zones: { select: { zoneId: true } },
   locations: { select: { locationId: true } },
@@ -31,13 +34,15 @@ export const contentInclude = {
 } satisfies Prisma.ContentInclude;
 
 export type ContentWithRelations = Prisma.ContentGetPayload<{ include: typeof contentInclude }>;
-type ContentWithPersons = Prisma.ContentGetPayload<{ include: { persons: true } }>;
+type ContentWithPersons = Prisma.ContentGetPayload<{ include: { persons: true } }> & {
+  document?: { pageCount: number | null } | null;
+};
 
 export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-/** Préfixe des privilèges selon le genre : "announcements" ou "videos". */
-export const permPrefix = (kind: string) => (kind === 'VIDEO' ? 'videos' : 'announcements');
+/** Préfixe des privilèges selon le genre : "announcements", "videos" ou "documents". */
+export const permPrefix = (kind: string) => (kind === 'VIDEO' ? 'videos' : kind === 'DOCUMENT' ? 'documents' : 'announcements');
 export const perm = (kind: string, action: 'view' | 'edit' | 'delete' | 'approve' | 'publish') =>
   `${permPrefix(kind)}.${action}` as Permission;
 
@@ -73,6 +78,11 @@ export function toPlayerContent(c: ContentWithPersons): PlayerContent {
       message: p.message,
     })),
     details: parseDetails(c.details),
+    documentUrl: mediaUrl(c.documentId),
+    pageCount: c.document?.pageCount ?? null,
+    pageSec: c.pageSec,
+    advanceMode: (c.advanceMode === 'MANUAL' ? 'MANUAL' : 'AUTO') as AdvanceMode,
+    displayMode: (c.displayMode === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'ROTATION') as DisplayMode,
   };
 }
 
@@ -105,6 +115,15 @@ export function toContentDto(c: ContentWithRelations, access: Access): ContentDt
           status: c.video.status as NonNullable<ContentDto['video']>['status'],
           thumbnailUrl: c.video.thumbnailKey ? `/api/media/${c.video.id}/thumbnail` : null,
           durationSec: c.video.durationSec,
+        }
+      : null,
+    documentId: c.documentId,
+    document: c.document
+      ? {
+          status: c.document.status as NonNullable<ContentDto['document']>['status'],
+          pageCount: c.document.pageCount,
+          originalName: c.document.originalName,
+          errorMessage: c.document.errorMessage,
         }
       : null,
     persons: base.persons.map((p, i) => ({ ...p, photoId: c.persons[i]!.photoId })),

@@ -7,10 +7,14 @@
  *  - aperçu back-office → /player/?org=<entité>&preview=all ou ?preview=<zone>[&pending=1]
  *    (contenu d'une zone, avec la session RH, sans appairage).
  *
- * Paramètre de test : /player/?type=EVENT (ou VIDEO, INSPIRATION, EMPLOYEE) n'affiche que ce type.
+ * Paramètre de test : /player/?type=EVENT (ou VIDEO, DOCUMENT, INSPIRATION, EMPLOYEE) n'affiche que ce type.
  *
  * Mise en veille : hors des plages d'allumage du planning de l'écran, écran
  * noir (rien n'est lu). L'heure prise en compte est celle du mini PC.
+ *
+ * Présentation « uniquement la présentation » (priorité absolue) : tant qu'elle est
+ * diffusée, l'écran n'affiche qu'elle, en plein écran (ni annonces, ni en-tête, ni bandeau).
+ * Ordre de priorité : veille > alerte urgente > logo seul > présentation exclusive > affichage normal.
  */
 import { useEffect, useMemo } from 'react';
 import { Eye } from 'lucide-react';
@@ -30,9 +34,9 @@ import { reportLogoMode, reportSleeping, usePairingSocket, useSnapshot, type Sna
 import { LogoScreen, useLogoMode } from './LogoMode';
 
 const params = new URLSearchParams(window.location.search);
-const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | 'INSPIRATION' | 'EMPLOYEE' | null;
+const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | 'DOCUMENT' | 'INSPIRATION' | 'EMPLOYEE' | null;
 const onlyType =
-  typeFilter && (['VIDEO', 'INSPIRATION', 'EMPLOYEE'].includes(typeFilter) || ANNOUNCEMENT_TYPES.includes(typeFilter as AnnouncementType))
+  typeFilter && (['VIDEO', 'DOCUMENT', 'INSPIRATION', 'EMPLOYEE'].includes(typeFilter) || ANNOUNCEMENT_TYPES.includes(typeFilter as AnnouncementType))
     ? typeFilter
     : null;
 const preview = params.get('preview');
@@ -90,7 +94,7 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
       onlyType === 'INSPIRATION' || onlyType === 'EMPLOYEE'
         ? []
         : (snapshot?.contents ?? [])
-            .filter((c) => !onlyType || (onlyType === 'VIDEO' ? c.kind === 'VIDEO' : c.type === onlyType))
+            .filter((c) => !onlyType || (onlyType === 'VIDEO' || onlyType === 'DOCUMENT' ? c.kind === onlyType : c.type === onlyType))
             .filter((c) => isActive(now, c.startAt, c.endAt));
     const showSpecial = (kind: 'INSPIRATION' | 'EMPLOYEE') => !onlyType || onlyType === kind;
     return buildRotation(
@@ -99,6 +103,14 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
       showSpecial('INSPIRATION') ? (snapshot?.inspiration ?? null) : null,
     );
   }, [snapshot, now]);
+  // Présentations en priorité absolue : elles remplacent tout le reste (l'une après l'autre s'il y en a plusieurs).
+  const exclusive = useMemo(
+    () =>
+      (snapshot?.contents ?? []).filter(
+        (c) => c.kind === 'DOCUMENT' && c.displayMode === 'EXCLUSIVE' && isActive(now, c.startAt, c.endAt),
+      ),
+    [snapshot, now],
+  );
   const ticker = useMemo(
     () => (snapshot?.ticker ?? []).filter((m) => isActive(now, m.startAt, m.endAt)),
     [snapshot, now],
@@ -131,6 +143,22 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
     );
   }
 
+  const previewBadge = preview && (
+    <div className="absolute top-40 right-8 z-40 flex items-center gap-3 rounded-full bg-black/70 px-6 py-3 text-2xl font-bold text-white">
+      <Eye className="size-7" /> APERÇU
+    </div>
+  );
+
+  if (exclusive.length > 0) {
+    return (
+      <Stage>
+        <Rotation items={exclusive} now={now} />
+        {snapshot?.alert && <AlertOverlay alert={snapshot.alert} soundBlocked={soundBlocked} />}
+        {previewBadge}
+      </Stage>
+    );
+  }
+
   return (
     <Stage>
       <div className="flex h-full flex-col">
@@ -145,11 +173,7 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
       </div>
       {/* L'alerte urgente recouvre tout l'écran. */}
       {snapshot?.alert && <AlertOverlay alert={snapshot.alert} soundBlocked={soundBlocked} />}
-      {preview && (
-        <div className="absolute top-40 right-8 z-40 flex items-center gap-3 rounded-full bg-black/70 px-6 py-3 text-2xl font-bold text-white">
-          <Eye className="size-7" /> APERÇU
-        </div>
-      )}
+      {previewBadge}
     </Stage>
   );
 }

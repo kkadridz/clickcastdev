@@ -57,6 +57,18 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    key: 'documents',
+    section: 'content',
+    label: 'Présentations (PDF)',
+    permissions: [
+      { key: 'documents.view', label: 'Voir', hint: 'Consulter la liste des présentations et les présenter en plein écran.' },
+      { key: 'documents.edit', label: 'Créer et modifier (soumettre à validation)', hint: 'Envoyer un PDF et le soumettre à validation.' },
+      { key: 'documents.delete', label: 'Supprimer', hint: 'Une présentation déjà diffusée ne peut être supprimée que par une personne qui peut aussi la valider ou la publier.' },
+      { key: 'documents.approve', label: 'Valider / refuser', hint: 'Valider ou refuser les présentations des autres, et activer / désactiver leur affichage.' },
+      { key: 'documents.publish', label: 'Publier sans validation', hint: 'Les présentations de cette personne sont diffusées directement.' },
+    ],
+  },
+  {
     key: 'ticker',
     section: 'content',
     label: 'Bandeau défilant',
@@ -148,6 +160,10 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, Permission[]>> = {
   'videos.delete': ['videos.view'],
   'videos.approve': ['videos.view'],
   'videos.publish': ['videos.view'],
+  'documents.edit': ['documents.view'],
+  'documents.delete': ['documents.view'],
+  'documents.approve': ['documents.view'],
+  'documents.publish': ['documents.view'],
   'ticker.manage': ['ticker.view'],
   'ticker.toggleAll': ['ticker.manage'],
   'screens.manage': ['screens.view'],
@@ -189,7 +205,7 @@ export function dependentsOf(perm: Permission): Permission[] {
 export const SYSTEM_ROLE_KEYS = ['SUPER_ADMIN', 'ADMIN', 'PUBLISHER', 'EDITOR', 'VIEWER', 'DEVICE_MANAGER', 'MANAGER', 'DIRECTION'] as const;
 export type SystemRoleKey = (typeof SYSTEM_ROLE_KEYS)[number];
 
-const VIEW: Permission[] = ['announcements.view', 'videos.view', 'ticker.view', 'screens.view', 'safety.view'];
+const VIEW: Permission[] = ['announcements.view', 'videos.view', 'documents.view', 'ticker.view', 'screens.view', 'safety.view'];
 
 export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; description: string; permissions: Permission[] }> = {
   SUPER_ADMIN: {
@@ -212,6 +228,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
       ...VIEW,
       'announcements.edit', 'announcements.delete', 'announcements.approve', 'announcements.publish',
       'videos.edit', 'videos.delete', 'videos.approve', 'videos.publish',
+      'documents.edit', 'documents.delete', 'documents.approve', 'documents.publish',
       'ticker.manage', 'ticker.toggleAll', 'alerts.trigger', 'alerts.approve', 'alerts.clear', 'safety.manage', 'audit.view',
       'inspiration.manage', 'employeeOfMonth.decide', 'suggestions.use', 'suggestions.configure', 'screens.contents',
     ],
@@ -222,7 +239,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
     description: 'Crée annonces, vidéos et alertes et les soumet à validation ; gère le bandeau, les proverbes et les idées du jour',
     permissions: [
       ...VIEW,
-      'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear',
+      'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'documents.edit', 'documents.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear',
       'inspiration.manage', 'suggestions.use',
     ],
   },

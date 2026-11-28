@@ -3,6 +3,8 @@
  *
  *  POST /api/media?variant=image|photo  (connecté) : envoi d'une image, compressée tout de suite.
  *  POST /api/media/video                (connecté) : envoi d'une vidéo, compressée en arrière-plan.
+ *  POST /api/media/document             (connecté) : envoi d'une présentation (PDF), pages comptées
+ *       en arrière-plan.
  *  GET  /api/media/:id/info             (connecté) : état du média (avancement de la compression…).
  *  GET  /api/media/:id/thumbnail        : miniature d'une vidéo.
  *  GET  /api/media/:id                  : lecture du fichier (écrans). Gère la lecture
@@ -13,9 +15,10 @@ import { rm } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import multer from 'multer';
-import { ACCEPTED_VIDEO_TYPES, MAX_VIDEO_MB, type MediaDto, type MediaInfoDto } from '@baladna/shared';
+import { ACCEPTED_DOCUMENT_EXTENSIONS, ACCEPTED_VIDEO_TYPES, MAX_DOCUMENT_MB, MAX_VIDEO_MB, type MediaDto, type MediaInfoDto } from '@baladna/shared';
 import { prisma } from '../../db';
 import { IMAGE_VARIANTS, processImage, type ImageVariant } from '../../media/images';
+import { enqueueDocument } from '../../media/documents';
 import { enqueueVideo, UPLOAD_TMP_DIR, videoProgress } from '../../media/videos';
 import { storage } from '../../storage';
 import { audit } from '../audit/audit';
@@ -57,7 +60,16 @@ function receive(handler: RequestHandler, maxMb: number) {
       });
     });
 }
+/** Présentations (PDF) : écrites sur disque. */
+const documentUpload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_TMP_DIR,
+    filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname).toLowerCase().slice(0, 8)}`),
+  }),
+  limits: { fileSize: MAX_DOCUMENT_MB * 1024 * 1024, files: 1 },
+});
 const receiveImage = receive(imageUpload.single('file'), MAX_IMAGE_MB);
+const receiveDocument = receive(documentUpload.single('file'), MAX_DOCUMENT_MB);
 const receiveVideo = receive(videoUpload.single('file'), MAX_VIDEO_MB);
 
 const thumbUrl = (m: { id: string; thumbnailKey: string | null }) => (m.thumbnailKey ? `/api/media/${m.id}/thumbnail` : null);
@@ -136,6 +148,33 @@ mediaRouter.post('/video', requireAuth, async (req, res) => {
   res.status(202).json(body);
 });
 
+// --- Envoi d'une présentation (PDF) ------------------------------------------------
+mediaRouter.post('/document', requireAuth, async (req, res) => {
+  if (!(await receiveDocument(req, res))) return;
+  const file = req.file!;
+  const ext = extname(file.originalname).toLowerCase();
+  if (!(ACCEPTED_DOCUMENT_EXTENSIONS as readonly string[]).includes(ext)) {
+    await rm(file.path, { force: true });
+    res.status(415).json({ error: 'Format non accepté : envoyez un fichier PDF (dans PowerPoint : Fichier → Enregistrer sous → PDF)' });
+    return;
+  }
+  const media = await prisma.mediaFile.create({
+    data: {
+      kind: 'DOCUMENT',
+      originalName: file.originalname.slice(0, 200),
+      storageKey: `pending/${randomUUID()}`, // remplacé à la fin du traitement
+      mimeType: 'application/pdf',
+      sizeBytes: file.size,
+      status: 'PROCESSING',
+      uploadedById: req.user!.id,
+    },
+  });
+  await audit(req, 'UPLOAD', 'MediaFile', media.id, { name: media.originalName, originalBytes: file.size });
+  enqueueDocument(media.id, file.path);
+  const body: MediaDto = { id: media.id, url: `/api/media/${media.id}`, width: null, height: null };
+  res.status(202).json(body);
+});
+
 // --- État d'un média -----------------------------------------------------------
 mediaRouter.get('/:id/info', requireAuth, async (req, res) => {
   const m = await prisma.mediaFile.findUnique({ where: { id: String(req.params.id) } });
@@ -152,6 +191,7 @@ mediaRouter.get('/:id/info', requireAuth, async (req, res) => {
     width: m.width,
     height: m.height,
     durationSec: m.durationSec,
+    pageCount: m.pageCount,
     sizeBytes: m.sizeBytes,
     originalName: m.originalName,
     thumbnailUrl: thumbUrl(m),

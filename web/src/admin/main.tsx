@@ -31,6 +31,9 @@ import { ScreensPage } from './screens/ScreensPage';
 import { TickerPage } from './ticker/TickerPage';
 import { Spinner } from './ui';
 import { UsersPage } from './users/UsersPage';
+import { PresentationFormPage } from './presentations/PresentationFormPage';
+import { PresentationsPage } from './presentations/PresentationsPage';
+import { PresenterPage } from './presentations/PresenterPage';
 import { VideoFormPage } from './videos/VideoFormPage';
 import { VideosPage } from './videos/VideosPage';
 
@@ -64,11 +67,14 @@ function AppRoutes() {
         <Route path="annonces" element={<RequirePerm perms={['announcements.view']}><ListPage /></RequirePerm>} />
         <Route path="annonces/nouvelle" element={<RequirePerm perms={['announcements.edit', 'announcements.publish']}><FormPage key="new" /></RequirePerm>} />
         <Route path="annonces/:id" element={<RequirePerm perms={['announcements.view']}><FormPage /></RequirePerm>} />
-        <Route path="suggestions" element={<RequirePerm perms={['announcements.edit', 'announcements.publish']}><SuggestionsPage /></RequirePerm>} />
+        <Route path="suggestions" element={<RequirePerm perms={['suggestions.use']}><SuggestionsPage /></RequirePerm>} />
         <Route path="bandeau" element={<RequirePerm perms={['ticker.view', 'ticker.manage']}><TickerPage /></RequirePerm>} />
         <Route path="videos" element={<RequirePerm perms={['videos.view']}><VideosPage /></RequirePerm>} />
         <Route path="videos/nouvelle" element={<RequirePerm perms={['videos.edit', 'videos.publish']}><VideoFormPage key="new" /></RequirePerm>} />
         <Route path="videos/:id" element={<RequirePerm perms={['videos.view']}><VideoFormPage /></RequirePerm>} />
+        <Route path="presentations" element={<RequirePerm perms={['documents.view']}><PresentationsPage /></RequirePerm>} />
+        <Route path="presentations/nouvelle" element={<RequirePerm perms={['documents.edit', 'documents.publish']}><PresentationFormPage key="new" /></RequirePerm>} />
+        <Route path="presentations/:id" element={<RequirePerm perms={['documents.view']}><PresentationFormPage /></RequirePerm>} />
         <Route path="proverbes-idees" element={<RequirePerm perms={['inspiration.manage']}><InspirationPage /></RequirePerm>} />
         <Route path="employe-du-mois" element={<RequirePerm perms={['employeeOfMonth.propose', 'employeeOfMonth.decide']}><NominationsPage /></RequirePerm>} />
         <Route path="supervision" element={<RequirePerm perms={['screens.view', 'screens.manage']}><SupervisionPage /></RequirePerm>} />
@@ -83,6 +89,8 @@ function AppRoutes() {
         <Route path="compte" element={<AccountPage />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>
+      {/* Mode présentateur : plein écran, sans le menu du back-office. */}
+      <Route path="presentations/:id/presenter" element={<RequirePerm perms={['documents.view']}><PresenterPage /></RequirePerm>} />
     </Routes>
   );
 }

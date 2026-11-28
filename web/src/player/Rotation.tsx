@@ -5,11 +5,14 @@
  *  - Une annonce reste affichée "durationSec" secondes.
  *  - Une vidéo est lue jusqu'au bout (avec un minuteur de secours au cas où
  *    elle se bloquerait). Seule dans la rotation, elle tourne en boucle.
+ *  - Une présentation (PDF / PowerPoint) décide elle-même de sa fin : après sa
+ *    dernière page (défilement automatique), ou quand on la quitte au clavier (manuel).
  *  - Si la liste change (publication, fin de validité…), la rotation continue
  *    sans revenir au début.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerContent } from '@baladna/shared';
+import { DocumentSlide } from '../slides/DocumentSlide';
 import { VideoSlide } from '../slides/VideoSlide';
 import { IdleScreen } from './IdleScreen';
 import { ItemSlide, type RotationItem } from './specialItems';
@@ -26,6 +29,9 @@ interface Shown {
 }
 
 const isVideo = (c: RotationItem): c is PlayerContent => c.kind === 'VIDEO';
+const isDocument = (c: RotationItem): c is PlayerContent => c.kind === 'DOCUMENT';
+/** Marge du minuteur de secours des présentations automatiques. */
+const DOCUMENT_SAFETY_MARGIN_SEC = 30;
 const minDuration = (c: RotationItem) => Math.max(c.durationSec, 3);
 
 export function Rotation({ items, now }: { items: RotationItem[]; now: Date }) {
@@ -60,7 +66,14 @@ export function Rotation({ items, now }: { items: RotationItem[]; now: Date }) {
   // Minuterie : durée d'affichage (annonce) ou minuteur de secours (vidéo).
   useEffect(() => {
     if (!current || items.length < 2) return;
-    const seconds = isVideo(current) ? minDuration(current) + VIDEO_SAFETY_MARGIN_SEC : minDuration(current);
+    // Présentation manuelle : elle se termine seule (clavier, ou inactivité prolongée).
+    const doc = isDocument(current) ? current : null;
+    if (doc?.advanceMode === 'MANUAL') return;
+    const seconds = doc
+      ? (doc.pageCount ?? 1) * Math.max(1, doc.pageSec) + DOCUMENT_SAFETY_MARGIN_SEC
+      : isVideo(current)
+        ? minDuration(current) + VIDEO_SAFETY_MARGIN_SEC
+        : minDuration(current);
     const cycle = cursor.cycle;
     const timer = setTimeout(() => advance(cycle), seconds * 1000);
     return () => clearTimeout(timer);
@@ -84,7 +97,7 @@ export function Rotation({ items, now }: { items: RotationItem[]; now: Date }) {
       {leaving && (
         <div key={`${leaving.item.id}-${leaving.cycle}`} className="slide-out absolute inset-0">
           {/* Une vidéo qui s'efface n'est pas relancée : simple fond noir. */}
-          {isVideo(leaving.item) ? (
+          {isVideo(leaving.item) || isDocument(leaving.item) ? (
             <div className="absolute inset-0 bg-black" />
           ) : (
             <ItemSlide item={leaving.item} slotKey={`${leaving.item.id}-${leaving.cycle}`} now={now} />
@@ -94,13 +107,15 @@ export function Rotation({ items, now }: { items: RotationItem[]; now: Date }) {
       <div key={`${current.id}-${cycle}`} className="slide-in absolute inset-0">
         {isVideo(current) ? (
           <VideoSlide content={current} loop={items.length === 1} onEnded={() => advance(cycle)} />
+        ) : isDocument(current) ? (
+          <DocumentSlide content={current} loop={items.length === 1} onDone={() => advance(cycle)} />
         ) : (
           <ItemSlide item={current} slotKey={`${current.id}-${cycle}`} now={now} />
         )}
       </div>
 
       {/* Barre de progression du contenu en cours */}
-      {items.length > 1 && (
+      {items.length > 1 && !isDocument(current) && (
         <div className="absolute inset-x-0 bottom-0 h-2 bg-black/20">
           <div
             key={`${current.id}-${cycle}`}

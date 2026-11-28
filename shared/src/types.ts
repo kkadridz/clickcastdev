@@ -1,4 +1,6 @@
 import type {
+  AdvanceMode,
+  DisplayMode,
   AlertLevel,
   AlertSound,
   AlertStatus,
@@ -61,6 +63,9 @@ export interface ContentDto extends Omit<PlayerContent, 'persons'>, TargetDto {
   videoId: string | null;
   /** Vidéos : miniature et état de la compression. */
   video: { status: 'PROCESSING' | 'READY' | 'FAILED'; thumbnailUrl: string | null; durationSec: number | null } | null;
+  documentId: string | null;
+  /** Présentations : état de la conversion, nombre de pages, fichier d'origine. */
+  document: { status: 'PROCESSING' | 'READY' | 'FAILED'; pageCount: number | null; originalName: string; errorMessage: string | null } | null;
   persons: ContentPersonDto[];
   status: ContentStatus;
   rejectionReason: string | null;
@@ -95,8 +100,10 @@ export interface MediaDto {
 
 /** État d'un média (vidéo en cours de compression…). */
 export interface MediaInfoDto extends MediaDto {
-  kind: 'IMAGE' | 'VIDEO';
+  kind: 'IMAGE' | 'VIDEO' | 'DOCUMENT';
   status: 'PROCESSING' | 'READY' | 'FAILED';
+  /** Présentations : nombre de pages du PDF. */
+  pageCount: number | null;
   /** Avancement de la compression, de 0 à 100 (vidéos en cours de traitement). */
   progress: number | null;
   durationSec: number | null;
@@ -172,6 +179,13 @@ export interface PlayerContent {
   persons: PlayerPerson[];
   /** Champs propres aux autres types (menu, chiffres clés, EPI…). */
   details: AnnouncementDetails;
+  /** Présentations : fichier PDF, nombre de pages, défilement. */
+  documentUrl: string | null;
+  pageCount: number | null;
+  pageSec: number;
+  advanceMode: AdvanceMode;
+  /** ROTATION (avec les annonces) ou EXCLUSIVE (la présentation seule, en plein écran). */
+  displayMode: DisplayMode;
 }
 
 /** Message du bandeau défilant. */
@@ -469,6 +483,7 @@ export interface SafetyDto {
 export interface ContentStatsDto {
   pendingAnnouncements: number;
   pendingVideos: number;
+  pendingDocuments: number;
   pendingAlerts: number;
   /** Dates importantes à venir pas encore traitées (suggestions de contenu). */
   suggestions: number;

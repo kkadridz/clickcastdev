@@ -4,6 +4,10 @@
  */
 import { z } from 'zod';
 import {
+  ADVANCE_MODES,
+  DISPLAY_MODES,
+  MAX_PAGE_SEC,
+  MIN_PAGE_SEC,
   ALERT_LEVELS,
   ALERT_SOUNDS,
   ANNOUNCEMENT_TYPES,
@@ -306,6 +310,36 @@ export const videoInputSchema = z
   });
 export type VideoInput = z.input<typeof videoInputSchema>;
 export type VideoData = z.output<typeof videoInputSchema>;
+
+// ---------------------------------------------------------------------
+// Présentations (PDF / PowerPoint)
+// ---------------------------------------------------------------------
+export const documentInputSchema = z
+  .object({
+    kind: z.literal('DOCUMENT'),
+    title: z.string().trim().min(1, 'Titre obligatoire').max(120, '120 caractères maximum'),
+    language: z.enum(LANGUAGES).default('fr'),
+    documentId: z.string().min(1, 'Envoyez un fichier PDF'),
+    advanceMode: z.enum(ADVANCE_MODES).default('AUTO'),
+    displayMode: z.enum(DISPLAY_MODES).default('ROTATION'),
+    pageSec: z
+      .number()
+      .int('Nombre entier de secondes')
+      .min(MIN_PAGE_SEC, `${MIN_PAGE_SEC} secondes minimum`)
+      .max(MAX_PAGE_SEC, '60 minutes maximum'),
+    startAt: isoDate,
+    endAt: optionalDate,
+    priority: z.number().int().min(0).max(10, 'Priorité entre 0 et 10'),
+    ...targetingShape,
+    action: z.enum(SAVE_ACTIONS),
+  })
+  .superRefine((v, ctx) => {
+    checkTargeting(v, ctx);
+    if (v.endAt && v.endAt <= v.startAt)
+      ctx.addIssue({ code: 'custom', path: ['endAt'], message: 'La fin doit être après le début' });
+  });
+export type DocumentInput = z.input<typeof documentInputSchema>;
+export type DocumentData = z.output<typeof documentInputSchema>;
 
 // ---------------------------------------------------------------------
 // Bandeau défilant

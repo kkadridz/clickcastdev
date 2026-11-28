@@ -411,5 +411,10 @@ export function toPreview(s: FormState): PlayerContent {
       message: orNull(p.message),
     })),
     details: detailsToPreview(s.details),
+    documentUrl: null,
+    pageCount: null,
+    pageSec: 10,
+    advanceMode: 'AUTO',
+    displayMode: 'ROTATION',
   };
 }

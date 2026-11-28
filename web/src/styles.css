@@ -83,3 +83,11 @@
   0%, 100% { opacity: 0.7; filter: drop-shadow(0 0 0 rgb(242 198 145 / 0)); }
   50%      { opacity: 1;   filter: drop-shadow(0 0 40px rgb(242 198 145 / 0.35)); }
 }
+
+/* ------------------------------------------------------------------ */
+/* Présentations (PDF / PowerPoint) : changement de page en fondu      */
+/* ------------------------------------------------------------------ */
+.doc-page-in  { animation: doc-page-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.doc-page-out { animation: doc-page-out 0.6s ease both; }
+@keyframes doc-page-in  { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes doc-page-out { from { opacity: 1; } to { opacity: 0; transform: scale(1.01); } }

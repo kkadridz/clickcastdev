@@ -17,7 +17,7 @@ export type Language = (typeof LANGUAGES)[number];
 export const RTL_LANGUAGES: readonly Language[] = ['ar'];
 
 /** Genre d'un élément de la rotation principale. */
-export const CONTENT_KINDS = ['ANNOUNCEMENT', 'VIDEO'] as const;
+export const CONTENT_KINDS = ['ANNOUNCEMENT', 'VIDEO', 'DOCUMENT'] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
 /** Types d'annonce. */
@@ -264,13 +264,36 @@ export const CONGRATS_CATEGORY_LABELS: Record<CongratsCategory, string> = {
 };
 
 /** Médias. */
-export const MEDIA_KINDS = ['IMAGE', 'VIDEO'] as const;
+export const MEDIA_KINDS = ['IMAGE', 'VIDEO', 'DOCUMENT'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 export const MEDIA_STATUSES = ['PROCESSING', 'READY', 'FAILED'] as const;
 /** Taille maximale d'une vidéo envoyée (Mo). */
 export const MAX_VIDEO_MB = 500;
 export const ACCEPTED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
 export type MediaStatus = (typeof MEDIA_STATUSES)[number];
+
+/**
+ * Présentations : fichiers PDF uniquement (aucun logiciel à installer sur le serveur).
+ * Un PowerPoint s'enregistre en PDF depuis PowerPoint : Fichier → Enregistrer sous → PDF.
+ */
+export const MAX_DOCUMENT_MB = 100;
+export const ACCEPTED_DOCUMENT_EXTENSIONS = ['.pdf'] as const;
+/** Défilement des pages : automatique (délai par page) ou manuel (touches du clavier). */
+export const ADVANCE_MODES = ['AUTO', 'MANUAL'] as const;
+export type AdvanceMode = (typeof ADVANCE_MODES)[number];
+/**
+ * Mode d'affichage d'une présentation :
+ *  - ROTATION  : elle passe dans la rotation, avec les annonces et les vidéos ;
+ *  - EXCLUSIVE : priorité absolue — tant qu'elle est diffusée, les écrans visés n'affichent
+ *    QUE la présentation, en plein écran (seule une alerte urgente passe devant).
+ */
+export const DISPLAY_MODES = ['ROTATION', 'EXCLUSIVE'] as const;
+export type DisplayMode = (typeof DISPLAY_MODES)[number];
+/** Délai par page (secondes) : bornes. */
+export const MIN_PAGE_SEC = 3;
+export const MAX_PAGE_SEC = 3600;
+/** Mode manuel : sans touche pressée pendant ce délai, la rotation reprend (écran jamais bloqué). */
+export const MANUAL_IDLE_SEC = 300;
 
 /** États d'un écran. */
 export const SCREEN_STATUSES = ['PENDING', 'ACTIVE', 'DISABLED'] as const;

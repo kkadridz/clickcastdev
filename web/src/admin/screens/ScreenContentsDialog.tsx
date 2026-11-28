@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
-import { Eye, Film, MonitorOff, MonitorPlay, X } from 'lucide-react';
+import { Eye, Film, Presentation, MonitorOff, MonitorPlay, X } from 'lucide-react';
 import type { BulkEnabledResult, ScreenContentDto, ScreenDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
@@ -157,10 +157,14 @@ export function ScreenContentsDialog({ screen, onClose }: { screen: ScreenDto; o
                         <Badge className="bg-slate-100 text-slate-700">
                           <Film className="size-3.5" /> {t('Vidéo')}
                         </Badge>
+                      ) : c.kind === 'DOCUMENT' ? (
+                        <Badge className="bg-slate-100 text-slate-700">
+                          <Presentation className="size-3.5" /> {t('Présentation')}
+                        </Badge>
                       ) : (
                         c.type && <TypeBadge type={c.type} />
                       )}
-                      <Link to={c.kind === 'VIDEO' ? '/videos' : `/annonces/${c.id}`} className="mt-1 block font-semibold text-slate-800 hover:text-brand">
+                      <Link to={c.kind === 'VIDEO' ? `/videos/${c.id}` : c.kind === 'DOCUMENT' ? `/presentations/${c.id}` : `/annonces/${c.id}`} className="mt-1 block font-semibold text-slate-800 hover:text-brand">
                         <span dir="auto">{c.title}</span>
                       </Link>
                       <span className="text-xs text-slate-500">

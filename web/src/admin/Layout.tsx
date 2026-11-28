@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
+  Presentation,
   Activity,
   Building2,
   ChevronLeft,
@@ -63,6 +64,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { to: '/suggestions', label: 'Suggestions', icon: Lightbulb, perms: ['suggestions.use'], badge: 'suggestions' },
       { to: '/bandeau', label: 'Bandeau défilant', icon: Newspaper, perms: ['ticker.view', 'ticker.manage'] },
       { to: '/videos', label: 'Vidéos', icon: Clapperboard, perms: ['videos.view'], badge: 'pendingVideos' },
+      { to: '/presentations', label: 'Présentations', icon: Presentation, perms: ['documents.view'], badge: 'pendingDocuments' },
       { to: '/proverbes-idees', label: 'Proverbes et idées', icon: Quote, perms: ['inspiration.manage'] },
       { to: '/employe-du-mois', label: 'Employé du mois', icon: Trophy, perms: ['employeeOfMonth.propose', 'employeeOfMonth.decide'], badge: 'pendingNominations' },
       { to: '/securite', label: 'Jours sans accident', icon: ShieldCheck, perms: ['safety.view', 'safety.manage'] },
@@ -157,7 +159,7 @@ export function Layout() {
   const { t } = useT();
   const { alerts } = useActiveAlerts();
   const stats = usePendingStats(
-    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('suggestions.use') || can('screens.view') || can('employeeOfMonth.decide'),
+    can('announcements.approve') || can('videos.approve') || can('documents.approve') || can('alerts.approve') || can('suggestions.use') || can('screens.view') || can('employeeOfMonth.decide'),
   );
 
   const [collapsed, toggleCollapsed] = useCollapsed();

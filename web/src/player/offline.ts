@@ -41,6 +41,7 @@ export function syncMediaCache(snapshot: PlayerSnapshot) {
   for (const c of snapshot.contents) {
     if (c.imageUrl) urls.add(c.imageUrl);
     if (c.videoUrl) urls.add(c.videoUrl);
+    if (c.documentUrl) urls.add(c.documentUrl);
     for (const p of c.persons) if (p.photoUrl) urls.add(p.photoUrl);
   }
   for (const e of snapshot.employeesOfMonth ?? []) if (e.photoUrl) urls.add(e.photoUrl);

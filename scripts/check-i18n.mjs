@@ -40,7 +40,7 @@ const addLabelObjects = (text) => {
 for (const f of files(join(root, 'web/src/admin'), ['.ts', '.tsx'])) {
   const s = readFileSync(f, 'utf8');
   add(/\bt\(\s*'([^']+)'/g, s);
-  add(/\b(?:label|title|message): '([^']+)'/g, s);
+  add(/\b(?:label|title|message|text): '([^']+)'/g, s);
   add(/err\.message : '([^']+)'/g, s);
   add(/set(?:Message|Error)\('([^']+)'\)/g, s);
   add(/errs\.\w+ = '([^']+)'/g, s);
@@ -62,6 +62,10 @@ add(/\b(?:label|description|name|hint): '([^']+)'/g, readFileSync(join(root, 'sh
 // Serveur
 for (const f of files(join(root, 'server/src'), ['.ts'])) {
   const s = readFileSync(f, 'utf8');
+  // Erreurs de traitement montrées telles quelles : new UserError('…'), errorMessage: … ? … : '…'
+  add(/new UserError\('([^']+)'\)/g, s);
+  add(/errorMessage: [^\n]*? : '([^']+)'/g, s);
+  add(/errorMessage \?\? '([^']+)'/g, s);
   add(/\berror(?:Message)?: '([^']+)'/g, s);
   add(/fields: \{ \w+: '([^']+)' \}/g, s);
   // Refus : forbidden(res, '…') (y compris avec une condition ? '…' : '…')

@@ -185,12 +185,12 @@ export async function buildSnapshot({ organizationId, place, includePending = fa
         startAt: { lte: horizon },
         AND: [
           { OR: [{ endAt: null }, { endAt: { gte: now } }] },
-          // Vidéos : seulement une fois la compression terminée.
-          { OR: [{ kind: 'ANNOUNCEMENT' }, { kind: 'VIDEO', video: { status: 'READY' } }] },
+          // Vidéos et présentations : seulement une fois le traitement terminé.
+          { OR: [{ kind: 'ANNOUNCEMENT' }, { kind: 'VIDEO', video: { status: 'READY' } }, { kind: 'DOCUMENT', document: { status: 'READY' } }] },
           target as Prisma.ContentWhereInput,
         ],
       },
-      include: { persons: { orderBy: { sortOrder: 'asc' } } },
+      include: { persons: { orderBy: { sortOrder: 'asc' } }, document: { select: { pageCount: true } } },
       orderBy: [{ priority: 'desc' }, { startAt: 'asc' }],
     }),
     prisma.tickerMessage.findMany({

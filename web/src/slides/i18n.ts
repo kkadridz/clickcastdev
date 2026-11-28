@@ -98,6 +98,10 @@ const CONGRATS_LABELS: Record<CongratsCategory, Record<Language, string>> = {
 };
 
 const WORDS = {
+  page: { fr: 'Page', ar: 'صفحة', en: 'Page' },
+  presentation: { fr: 'Présentation', ar: 'عرض تقديمي', en: 'Presentation' },
+  keysHint: { fr: 'Flèches du clavier : page suivante / précédente', ar: 'أسهم لوحة المفاتيح: الصفحة التالية / السابقة', en: 'Arrow keys: next / previous page' },
+  loadingDocument: { fr: 'Chargement de la présentation…', ar: 'جارٍ تحميل العرض…', en: 'Loading presentation…' },
   arrivedOn: { fr: 'Parmi nous depuis le', ar: 'معنا منذ', en: 'With us since' },
   previousRole: { fr: 'Auparavant :', ar: 'سابقاً:', en: 'Previously:' },
   newRole: { fr: 'Nouveau poste', ar: 'المنصب الجديد', en: 'New role' },

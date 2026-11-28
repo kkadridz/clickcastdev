@@ -207,7 +207,7 @@ model Content {
   /// Entité propriétaire
   organizationId String
   organization   Organization @relation("ContentOwner", fields: [organizationId], references: [id], onDelete: Cascade)
-  /// ANNOUNCEMENT | VIDEO
+  /// ANNOUNCEMENT | VIDEO | DOCUMENT (présentation PDF / PowerPoint)
   kind           String
   /// Pour les annonces : NEW_JOINER | DAY_OFF | PROMOTION | IMPORTANT | CONGRATS | EVENT | SAFETY | … (cf. ANNOUNCEMENT_TYPES)
   type           String?
@@ -242,6 +242,15 @@ model Content {
   video   MediaFile? @relation("ContentVideo", fields: [videoId], references: [id], onDelete: SetNull)
   /// Vidéos : lecture sans son par défaut
   muted   Boolean    @default(true)
+  /// Présentations : fichier PDF (PowerPoint converti), défilement des pages
+  documentId  String?
+  document    MediaFile? @relation("ContentDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  /// AUTO (délai par page) | MANUAL (touches du clavier)
+  advanceMode String     @default("AUTO")
+  /// Délai d'affichage de chaque page (secondes), en mode AUTO
+  pageSec     Int        @default(10)
+  /// ROTATION (avec les annonces) | EXCLUSIVE (seule à l'écran, en plein écran)
+  displayMode String     @default("ROTATION")
   /// Affichage activé : false = retiré des écrans sans être supprimé ni repasser en validation
   enabled Boolean    @default(true)
 
@@ -392,7 +401,7 @@ model TickerOrganization {
 
 model MediaFile {
   id           String   @id @default(cuid())
-  /// IMAGE | VIDEO
+  /// IMAGE | VIDEO | DOCUMENT
   kind         String
   originalName String
   /// Chemin relatif dans le stockage (disque local ou S3), ex. videos/2026/11/abc.mp4
@@ -404,6 +413,8 @@ model MediaFile {
   height       Int?
   /// Vidéos : durée en secondes
   durationSec  Float?
+  /// Présentations (PDF) : nombre de pages
+  pageCount    Int?
   /// PROCESSING (compression en cours) | READY | FAILED
   status       String   @default("PROCESSING")
   errorMessage String?
@@ -413,6 +424,7 @@ model MediaFile {
 
   contentImages  Content[]       @relation("ContentImage")
   contentVideos  Content[]       @relation("ContentVideo")
+  contentDocuments Content[]     @relation("ContentDocument")
   personPhotos   ContentPerson[] @relation("PersonPhoto")
   employeePhotos Employee[]      @relation("EmployeePhoto")
   nominationPhotos EmployeeNomination[] @relation("NominationPhoto")

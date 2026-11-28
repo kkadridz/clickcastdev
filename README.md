@@ -132,6 +132,29 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   compression automatique en arrière-plan (H.264, 1080p max), lecture sans son par défaut,
   dates de validité, même circuit de validation que les annonces.
   Les fichiers envoyés mais jamais utilisés sont supprimés automatiquement après 24 h.
+- **Présentations (PDF)** (menu *Présentations*) : envoi d'un fichier **PDF** (100 Mo max).
+  Aucun logiciel à installer sur le serveur : un PowerPoint s'enregistre d'abord en PDF depuis
+  PowerPoint (*Fichier → Enregistrer sous → PDF*). Les écrans affichent le PDF page par page dans
+  un **cadre « Baladna ClickCast »** (bandeau avec logo et titre, page encadrée d'or, numéro de
+  page et barre de progression). Même circuit de validation que les vidéos (privilèges
+  *Présentations*).
+  - **Mode d'affichage** :
+    - *Avec les annonces* : la présentation passe dans la rotation, comme une vidéo ;
+    - *Uniquement la présentation* (priorité absolue) : tant qu'elle est diffusée, les écrans
+      visés n'affichent **que** la présentation, en plein écran (plus d'annonces, de vidéos, de
+      bandeau ni d'en-tête). Seule une alerte urgente passe devant. Elle tourne en boucle ;
+      plusieurs présentations « exclusives » passent l'une après l'autre.
+  - **Défilement automatique** : délai par page réglable en secondes ou en minutes ; durée à
+    l'écran = pages × délai ; après la dernière page, la rotation continue (ou la présentation
+    recommence, en mode « uniquement la présentation »).
+  - **Défilement manuel** : les pages changent avec le clavier de l'écran (→ ↓ Espace Entrée
+    Page suiv. = suivante ; ← ↑ Page préc. = précédente ; Début / Fin). Avec les annonces : la
+    rotation reprend après la dernière page, ou après 5 minutes sans touche. Les flèches marchent
+    aussi en mode automatique.
+  - **Présenter** (bouton sur chaque présentation) : plein écran dans le navigateur, pour une
+    réunion ou une formation ; flèches, P = pause, F = plein écran, Échap = quitter. Une
+    télécommande de présentation (« clicker ») fonctionne aussi.
+  - Hors ligne : le PDF est gardé sur le mini PC comme les vidéos.
 - **Temps réel** : dès qu'un contenu diffusé change, les écrans se mettent à jour
   sans recharger la page.
 - **Écrans et zones** : appairage par code, nom, emplacement, zone ;
