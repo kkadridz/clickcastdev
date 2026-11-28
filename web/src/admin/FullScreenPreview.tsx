@@ -40,6 +40,8 @@ export function FullScreenPreview({ children, onClose }: { children: ReactNode; 
   const { org } = useOrg();
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
   const [scale, setScale] = useState(0.5);
+  // Bandeau retiré complètement pour l'entité : il n'apparaît pas non plus dans l'aperçu.
+  const tickerShown = snapshot?.tickerEnabled !== false;
 
   // Compteur sécurité et bandeau réels de l'entité (comme sur un écran de toute l'entité).
   useEffect(() => {
@@ -81,10 +83,10 @@ export function FullScreenPreview({ children, onClose }: { children: ReactNode; 
         <div className="absolute top-0 left-0 origin-top-left overflow-hidden bg-slate-100 font-sans" style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT, transform: `scale(${scale})` }}>
           <div className="flex h-full flex-col">
             <Header online safety={snapshot?.safety ?? null} />
-            <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - TICKER_HEIGHT }}>
+            <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - (tickerShown ? TICKER_HEIGHT : 0) }}>
               {children}
             </main>
-            <Ticker messages={snapshot?.ticker ?? []} />
+            {tickerShown && <Ticker messages={snapshot?.ticker ?? []} />}
           </div>
         </div>
       </div>

@@ -90,7 +90,7 @@ export function recordRefused(ip: string | null) {
 export const screenNetworksRouter = Router();
 screenNetworksRouter.use(requireAuth);
 
-const canManage = (req: Request) => req.access!.canGlobally('screens.manage');
+const canManage = (req: Request) => req.access!.canGlobally('screens.networks');
 
 async function listDto(req: Request): Promise<AllowedNetworksDto> {
   const rows = await prisma.allowedScreenNetwork.findMany({ orderBy: { createdAt: 'asc' } });

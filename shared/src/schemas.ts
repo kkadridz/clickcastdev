@@ -9,10 +9,18 @@ import {
   ANNOUNCEMENT_TYPES,
   BODY_MAX,
   CONGRATS_CATEGORIES,
+  FLAVORS,
   LANGUAGES,
+  MAX_DETAIL_ROWS,
   NOMINATION_REASONS,
+  OCCASION_KINDS,
+  PERSON_TYPES,
+  PPE_ITEMS,
   PROFILE_BODY_MAX,
+  SOLIDARITY_KINDS,
+  VISIT_KINDS,
   WELCOME_LAYOUTS,
+  type AnnouncementType,
 } from './constants';
 import { COUNTRY_CODES, SUGGESTION_MONTHS_MAX, SUGGESTION_MONTHS_MIN } from './occasions';
 import { TARGET_MODES } from './permissions';
@@ -77,6 +85,102 @@ export const personInputSchema = z.object({
 });
 export type PersonInput = z.input<typeof personInputSchema>;
 
+// ---------------------------------------------------------------------
+// Champs propres aux nouveaux types d'annonce (sécurité, menu, chiffres clés…).
+// Ils sont rangés ensemble dans un seul champ « details » (JSON) en base.
+// ---------------------------------------------------------------------
+const nullableEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values).nullish().transform((v) => v ?? null);
+
+/** Une ligne « libellé → texte » (jour du menu, ligne de bus, horaire…). */
+export const detailRowSchema = z.object({
+  label: z.string().trim().max(60, '60 caractères maximum').default(''),
+  value: z.string().trim().max(240, '240 caractères maximum').default(''),
+});
+export type DetailRow = z.output<typeof detailRowSchema>;
+
+export const announcementDetailsSchema = z.object({
+  /** Consigne de sécurité : équipements obligatoires */
+  ppe: z.array(z.enum(PPE_ITEMS)).max(PPE_ITEMS.length).default([]),
+  /** Visite ou audit */
+  visitKind: nullableEnum(VISIT_KINDS),
+  visitors: optionalText(160),
+  /** Record d'équipe */
+  team: optionalText(80),
+  achievement: optionalText(80),
+  /** Nouveau produit : nom et saveur (couleurs de la diapositive) */
+  productName: optionalText(80),
+  flavor: nullableEnum(FLAVORS),
+  /** Menu de la cantine, lignes de bus, horaires spéciaux */
+  rows: z.array(detailRowSchema).max(MAX_DETAIL_ROWS, `${MAX_DETAIL_ROWS} lignes maximum`).default([]),
+  /** Formation */
+  trainer: optionalText(80),
+  audience: optionalText(120),
+  /** Offre d'emploi interne */
+  position: optionalText(80),
+  department: optionalText(60),
+  contact: optionalText(120),
+  /** Date utile selon le type : date limite, date de lancement, date d'effet… */
+  date: optionalDate,
+  /** Départ à la retraite : années de service */
+  years: z.number().int().min(0).max(70, '70 ans maximum').nullish().transform((v) => v ?? null),
+  /** Fêtes et occasions */
+  occasion: nullableEnum(OCCASION_KINDS),
+  /** Action solidaire */
+  solidarityKind: nullableEnum(SOLIDARITY_KINDS),
+  howTo: optionalText(200),
+});
+export type AnnouncementDetailsInput = z.input<typeof announcementDetailsSchema>;
+export type AnnouncementDetails = z.output<typeof announcementDetailsSchema>;
+
+/** Champs « details » utilisés par chaque type (les autres sont ignorés à l'enregistrement). */
+export const DETAIL_KEYS: Record<AnnouncementType, Array<keyof AnnouncementDetails>> = {
+  NEW_JOINER: [],
+  DAY_OFF: [],
+  PROMOTION: [],
+  IMPORTANT: [],
+  CONGRATS: [],
+  EVENT: [],
+  SAFETY: ['ppe'],
+  VISIT: ['visitKind', 'visitors'],
+  TEAM_RECORD: ['team', 'achievement'],
+  NEW_PRODUCT: ['productName', 'flavor', 'date'],
+  CANTEEN_MENU: ['rows'],
+  TRAINING: ['trainer', 'audience'],
+  JOB_OFFER: ['position', 'department', 'contact', 'date'],
+  ADMIN_REMINDER: ['date'],
+  COUNTDOWN: [],
+  RETIREMENT: ['years'],
+  CONDOLENCES: [],
+  OCCASION: ['occasion', 'rows'],
+  SOLIDARITY: ['solidarityKind', 'howTo'],
+};
+
+/** Types qui utilisent la date et l'heure (eventAt) et le lieu (eventLocation) de l'événement. */
+export const EVENT_AT_TYPES: readonly AnnouncementType[] = ['EVENT', 'VISIT', 'TRAINING', 'COUNTDOWN', 'SOLIDARITY'];
+export const EVENT_LOCATION_TYPES: readonly AnnouncementType[] = ['EVENT', 'VISIT', 'TRAINING', 'SOLIDARITY', 'SAFETY'];
+
+/** Détails vides (toutes les valeurs par défaut). */
+export const emptyDetails = (): AnnouncementDetails => announcementDetailsSchema.parse({});
+
+/** Ne garde que les détails utiles au type (le reste reprend sa valeur par défaut). */
+export function pickDetails(type: AnnouncementType, details: AnnouncementDetails): AnnouncementDetails {
+  const out = emptyDetails() as Record<string, unknown>;
+  for (const key of DETAIL_KEYS[type]) out[key] = details[key];
+  return out as AnnouncementDetails;
+}
+
+/** Lit les détails enregistrés en base (texte JSON) ; valeurs par défaut si absents ou abîmés. */
+export function parseDetails(json: string | null | undefined): AnnouncementDetails {
+  if (!json) return emptyDetails();
+  try {
+    const r = announcementDetailsSchema.safeParse(JSON.parse(json));
+    return r.success ? r.data : emptyDetails();
+  } catch {
+    return emptyDetails();
+  }
+}
+
 /**
  * Action demandée à l'enregistrement :
  *  - DRAFT   : brouillon (non diffusé)
@@ -106,6 +210,8 @@ export const announcementInputSchema = z
     offTo: optionalDate,
     congratsCategory: z.enum(CONGRATS_CATEGORIES).nullish().transform((v) => v ?? null),
     persons: z.array(personInputSchema).max(MAX_PERSONS, `${MAX_PERSONS} personnes maximum`).default([]),
+    /** Champs propres aux autres types (cf. DETAIL_KEYS) */
+    details: announcementDetailsSchema.prefault({}),
     ...targetingShape,
     action: z.enum(SAVE_ACTIONS),
   })
@@ -115,6 +221,7 @@ export const announcementInputSchema = z
 
     if (v.endAt && v.endAt <= v.startAt) issue('endAt', 'La fin doit être après le début');
     const profile = v.type === 'NEW_JOINER' && v.layout === 'PROFILE';
+    const d = v.details;
     if (!profile && v.body.length > BODY_MAX) issue('body', `${BODY_MAX} caractères maximum`);
 
     switch (v.type) {
@@ -136,6 +243,40 @@ export const announcementInputSchema = z
         break;
       case 'EVENT':
         if (!v.eventAt) issue('eventAt', 'Date et heure de l’événement obligatoires');
+        break;
+      case 'VISIT':
+        if (!d.visitKind) issue('details.visitKind', 'Choisissez le type de visite');
+        if (!v.eventAt) issue('eventAt', 'Date et heure de la visite obligatoires');
+        break;
+      case 'TEAM_RECORD':
+        if (!d.achievement) issue('details.achievement', 'Indiquez la performance réalisée');
+        break;
+      case 'NEW_PRODUCT':
+        if (!d.productName) issue('details.productName', 'Nom du produit obligatoire');
+        break;
+      case 'CANTEEN_MENU':
+        if (!d.rows.some((r) => r.value)) issue('details.rows', 'Ajoutez au moins un plat');
+        break;
+      case 'TRAINING':
+        if (!v.eventAt) issue('eventAt', 'Date et heure de la formation obligatoires');
+        break;
+      case 'JOB_OFFER':
+        if (!d.position) issue('details.position', 'Intitulé du poste obligatoire');
+        break;
+      case 'COUNTDOWN':
+        if (!v.eventAt) issue('eventAt', 'Date visée obligatoire');
+        break;
+      case 'RETIREMENT':
+        if (v.persons.length !== 1) issue('persons', 'Indiquez la personne qui part à la retraite');
+        break;
+      case 'CONDOLENCES':
+        if (v.persons.length > 1) issue('persons', 'Une seule personne');
+        break;
+      case 'OCCASION':
+        if (!d.occasion) issue('details.occasion', 'Choisissez l’occasion');
+        break;
+      case 'SOLIDARITY':
+        if (!d.solidarityKind) issue('details.solidarityKind', 'Choisissez le type d’action');
         break;
     }
   });
@@ -343,12 +484,22 @@ export const safetySchema = z.object({
 });
 
 /** Nouveau compteur pour un lieu (area, zone ou emplacement exact). */
+/** Bandeau défilant : activé ou retiré complètement des écrans de l'entité. */
+export const tickerSettingsSchema = z.object({ enabled: z.boolean() });
+
 /** Activation / désactivation de l'affichage de plusieurs éléments à la fois. */
 export const bulkEnabledSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, 'Sélectionnez au moins un élément').max(1000),
   enabled: z.boolean(),
 });
 export type BulkEnabledInput = z.infer<typeof bulkEnabledSchema>;
+
+/** Retirer d'un écran précis (ou y remettre) des contenus qui le visent. */
+export const screenContentExclusionSchema = z.object({
+  contentIds: z.array(z.string().min(1)).min(1, 'Sélectionnez au moins un contenu').max(500),
+  excluded: z.boolean(),
+});
+export type ScreenContentExclusionInput = z.infer<typeof screenContentExclusionSchema>;
 
 export const safetyCounterCreateSchema = z.object({
   placeKind: z.enum(['area', 'zone', 'location']),

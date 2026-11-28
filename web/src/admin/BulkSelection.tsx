@@ -80,11 +80,16 @@ export function BulkBar({
   onApply,
   busy = false,
   className,
+  onLabel,
+  offLabel,
 }: {
   selection: Selection;
   onApply: (ids: string[], enabled: boolean) => void | Promise<void>;
   busy?: boolean;
   className?: string;
+  /** Libellés des deux boutons (par défaut « Activer / Désactiver l'affichage »), déjà traduits. */
+  onLabel?: string;
+  offLabel?: string;
 }) {
   const { t } = useT();
   const count = selection.selected.length;
@@ -104,10 +109,10 @@ export function BulkBar({
       <span className="text-slate-500">{count ? t('{n} sélectionné(s)', { n: count }) : t('Cochez des éléments pour les activer ou les désactiver en une fois.')}</span>
       <div className="ms-auto flex flex-wrap gap-2">
         <Button variant="success" disabled={!count} loading={busy} onClick={() => void onApply(selection.selected, true)}>
-          <Power className="size-4" /> {t('Activer l’affichage')}
+          <Power className="size-4" /> {onLabel ?? t('Activer l’affichage')}
         </Button>
         <Button variant="secondary" className="text-amber-700" disabled={!count} loading={busy} onClick={() => void onApply(selection.selected, false)}>
-          <PowerOff className="size-4" /> {t('Désactiver l’affichage')}
+          <PowerOff className="size-4" /> {offLabel ?? t('Désactiver l’affichage')}
         </Button>
         {count > 0 && (
           <Button variant="ghost" onClick={selection.clear} title={t('Annuler la sélection')}>

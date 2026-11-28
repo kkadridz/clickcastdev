@@ -1,20 +1,42 @@
 /**
- * Liste des annonces : filtres, recherche, validation, suppression,
- * activation / désactivation de l'affichage (une annonce ou plusieurs cochées).
+ * Liste des annonces : filtres (statut, type, langue, diffusion, écran, auteur), recherche,
+ * validation, suppression, activation / désactivation de l'affichage (une annonce ou plusieurs cochées).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { Check, Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
-import type { ContentDto, ContentStatus } from '@baladna/shared';
+import { Check, FilterX, MonitorOff, Pencil, Plus, Power, Search, Trash2, X } from 'lucide-react';
+import {
+  ANNOUNCEMENT_GROUPS,
+  ANNOUNCEMENT_TEMPLATES,
+  LANGUAGE_LABELS,
+  LANGUAGES,
+  type AnnouncementType,
+  type ContentDto,
+  type ContentStatus,
+  type Language,
+  type ScreenContentDto,
+  type ScreenDto,
+} from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { cn } from '../../slides/parts';
 import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass, inputClass } from '../ui';
 import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
-import { BroadcastBadge, StatusBadge, TypeBadge } from './badges';
+import { broadcastState, BroadcastBadge, StatusBadge, TypeBadge } from './badges';
 
 type Filter = 'ALL' | ContentStatus | 'DISABLED';
+
+/** Filtre « Diffusion » : état à l'écran en ce moment. */
+type Broadcast = '' | 'live' | 'scheduled' | 'ended' | 'disabled' | 'none' | 'excluded';
+const BROADCASTS: Array<{ id: Exclude<Broadcast, ''>; label: string }> = [
+  { id: 'live', label: 'À l’écran maintenant' },
+  { id: 'scheduled', label: 'Programmées' },
+  { id: 'ended', label: 'Terminées' },
+  { id: 'disabled', label: 'Affichage désactivé' },
+  { id: 'none', label: 'Non diffusées (brouillon, en attente, refusée)' },
+  { id: 'excluded', label: 'Retirées d’au moins un écran' },
+];
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'ALL', label: 'Toutes' },
@@ -33,6 +55,41 @@ export function ListPage() {
   const [items, setItems] = useState<ContentDto[] | null>(null);
   const [filter, setFilter] = useState<Filter>(location.search.includes('pending') ? 'PENDING' : 'ALL');
   const [search, setSearch] = useState('');
+  // Filtres détaillés
+  const [typeFilter, setTypeFilter] = useState<AnnouncementType | ''>('');
+  const [langFilter, setLangFilter] = useState<Language | ''>('');
+  const [broadcast, setBroadcast] = useState<Broadcast>('');
+  const [authorId, setAuthorId] = useState('');
+  const [screenId, setScreenId] = useState('');
+  /** Contenus qui visent l'écran choisi (null = pas de filtre écran ou chargement). */
+  const [screenContents, setScreenContents] = useState<Map<string, ScreenContentDto> | null>(null);
+  const canScreens = can('screens.view') || can('screens.manage');
+  const [screens, setScreens] = useState<ScreenDto[]>([]);
+  useEffect(() => {
+    if (canScreens) api<ScreenDto[]>('/screens').then(setScreens).catch(() => setScreens([]));
+  }, [canScreens]);
+  useEffect(() => {
+    setScreenContents(null);
+    if (!screenId) return;
+    api<ScreenContentDto[]>(`/screens/${screenId}/contents`)
+      .then((rows) => setScreenContents(new Map(rows.map((r) => [r.id, r]))))
+      .catch(() => setScreenContents(new Map()));
+  }, [screenId, items]);
+  const screenName = (id: string) => screens.find((x) => x.id === id)?.name ?? '?';
+  const authors = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of items ?? []) m.set(i.createdBy.id, i.createdBy.name);
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [items]);
+  const detailActive = !!(typeFilter || langFilter || broadcast || authorId || screenId);
+  const resetFilters = () => {
+    setTypeFilter('');
+    setLangFilter('');
+    setBroadcast('');
+    setAuthorId('');
+    setScreenId('');
+    setSearch('');
+  };
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(() => {
     const flash = (location.state as { flash?: string } | null)?.flash;
@@ -67,8 +124,23 @@ export function ListPage() {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const matches = (i: ContentDto) => filter === 'ALL' || (filter === 'DISABLED' ? !i.enabled : i.status === filter);
-    return (items ?? []).filter((i) => matches(i) && (!q || i.title.toLowerCase().includes(q)));
-  }, [items, filter, search]);
+    const matchesBroadcast = (i: ContentDto) => {
+      if (!broadcast) return true;
+      if (broadcast === 'excluded') return i.excludedScreenIds.length > 0;
+      const state = broadcastState(i);
+      return broadcast === 'none' ? state === null : state === broadcast;
+    };
+    return (items ?? []).filter(
+      (i) =>
+        matches(i) &&
+        (!q || i.title.toLowerCase().includes(q) || i.body.toLowerCase().includes(q)) &&
+        (!typeFilter || i.type === typeFilter) &&
+        (!langFilter || i.language === langFilter) &&
+        (!authorId || i.createdBy.id === authorId) &&
+        matchesBroadcast(i) &&
+        (!screenId || (screenContents?.has(i.id) ?? false)),
+    );
+  }, [items, filter, search, typeFilter, langFilter, authorId, broadcast, screenId, screenContents]);
 
   // Sélection multiple : seulement les annonces dont on peut activer / désactiver l'affichage.
   const toggleable = useMemo(() => visible.filter((c) => c.can.toggle).map((c) => c.id), [visible]);
@@ -158,6 +230,83 @@ export function ListPage() {
         </div>
       </div>
 
+      {/* Filtres détaillés */}
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+        <label className="min-w-44 flex-1 text-xs font-medium text-slate-500">
+          {t('Type')}
+          <select aria-label={t('Type')} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AnnouncementType | '')} className={cn(inputClass(), 'mt-1')}>
+            <option value="">{t('Tous les types')}</option>
+            {ANNOUNCEMENT_GROUPS.map((g) => (
+              <optgroup key={g.label} label={t(g.label)}>
+                {g.types.map((ty) => (
+                  <option key={ty} value={ty}>
+                    {t(ANNOUNCEMENT_TEMPLATES[ty].label)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-36 text-xs font-medium text-slate-500">
+          {t('Langue')}
+          <select aria-label={t('Langue')} value={langFilter} onChange={(e) => setLangFilter(e.target.value as Language | '')} className={cn(inputClass(), 'mt-1')}>
+            <option value="">{t('Toutes')}</option>
+            {LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {t(LANGUAGE_LABELS[l])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-52 flex-1 text-xs font-medium text-slate-500">
+          {t('Diffusion')}
+          <select aria-label={t('Diffusion')} value={broadcast} onChange={(e) => setBroadcast(e.target.value as Broadcast)} className={cn(inputClass(), 'mt-1')}>
+            <option value="">{t('Toutes')}</option>
+            {BROADCASTS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {t(b.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {canScreens && (
+          <label className="min-w-52 flex-1 text-xs font-medium text-slate-500">
+            {t('Écran')}
+            <select aria-label={t('Écran')} value={screenId} onChange={(e) => setScreenId(e.target.value)} className={cn(inputClass(), 'mt-1')}>
+              <option value="">{t('Tous les écrans')}</option>
+              {screens.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                  {x.zone ? ` — ${x.zone.name}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="min-w-44 flex-1 text-xs font-medium text-slate-500">
+          {t('Créée par')}
+          <select aria-label={t('Créée par')} value={authorId} onChange={(e) => setAuthorId(e.target.value)} className={cn(inputClass(), 'mt-1')}>
+            <option value="">{t('Tout le monde')}</option>
+            {authors.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(detailActive || search) && (
+          <Button variant="ghost" onClick={resetFilters}>
+            <FilterX className="size-4" /> {t('Réinitialiser les filtres')}
+          </Button>
+        )}
+      </div>
+      {(detailActive || search) && items && (
+        <p className="text-sm text-slate-500">
+          {t('{n} annonce(s) correspondent aux filtres.', { n: visible.length })}
+          {screenId && ` ${t('Écran « {name} » : annonces qui le visent (diffusées ou non).', { name: screenName(screenId) })}`}
+        </p>
+      )}
+
       <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -208,6 +357,17 @@ export function ListPage() {
                       <StatusBadge status={c.status} />
                     </div>
                     <BroadcastBadge content={c} />
+                    {screenId && screenContents?.get(c.id)?.excludedHere ? (
+                      <div className="flex items-center gap-1 text-xs font-semibold text-amber-700">
+                        <MonitorOff className="size-3.5" /> {t('Retirée de cet écran')}
+                      </div>
+                    ) : (
+                      c.excludedScreenIds.length > 0 && (
+                        <div className="flex items-center gap-1 text-xs font-semibold text-amber-700" title={c.excludedScreenIds.map(screenName).join(' · ')}>
+                          <MonitorOff className="size-3.5" /> {t('Retirée de {n} écran(s)', { n: c.excludedScreenIds.length })}
+                        </div>
+                      )
+                    )}
                     {c.status === 'REJECTED' && c.rejectionReason && (
                       <div className="max-w-56 text-xs text-red-700">
                         {t('Motif :')} {c.rejectionReason}

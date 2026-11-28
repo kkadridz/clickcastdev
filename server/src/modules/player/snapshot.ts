@@ -124,6 +124,8 @@ export interface SnapshotOptions {
   includePending?: boolean;
   /** Planning de veille de l'écran (le sien, sinon celui de sa zone) ; null = toujours allumé. */
   sleepScheduleId?: string | null;
+  /** Écran précis : les contenus retirés de cet écran (exceptions au ciblage) ne sont pas envoyés. */
+  screenId?: string | null;
 }
 
 /** Planning de veille effectif d'un écran : le sien, sinon celui de sa zone. */
@@ -137,7 +139,7 @@ export async function effectiveScheduleId(screen: { sleepScheduleId: string | nu
  * Condition « diffusé sur cet écran » (contenus et bandeau ont la même structure de ciblage) :
  * toute l'entité, ou « certains lieux » visant l'area, la zone ou l'emplacement exact de l'écran.
  */
-function targeting(orgId: string, place: ScreenPlace | 'ALL') {
+export function targeting(orgId: string, place: ScreenPlace | 'ALL') {
   const own: Array<Record<string, unknown>> =
     place === 'ALL'
       ? [{ organizationId: orgId }]
@@ -167,7 +169,7 @@ export async function activeAlertFor(orgId: string, place: ScreenPlace | 'ALL'):
   return a ? toPlayerAlert(a) : null;
 }
 
-export async function buildSnapshot({ organizationId, place, includePending = false, sleepScheduleId = null }: SnapshotOptions): Promise<PlayerSnapshot> {
+export async function buildSnapshot({ organizationId, place, includePending = false, sleepScheduleId = null, screenId = null }: SnapshotOptions): Promise<PlayerSnapshot> {
   const now = new Date();
   const horizon = new Date(now.getTime() + LOOKAHEAD_DAYS * 24 * 3600 * 1000);
   const target = targeting(organizationId, place);
@@ -178,6 +180,8 @@ export async function buildSnapshot({ organizationId, place, includePending = fa
         status: includePending ? { in: ['APPROVED', 'PENDING'] } : 'APPROVED',
         // Affichage désactivé par les RH : retiré des écrans.
         enabled: true,
+        // Retiré de cet écran précis depuis « Écrans et zones ».
+        ...(screenId && { screenExclusions: { none: { screenId } } }),
         startAt: { lte: horizon },
         AND: [
           { OR: [{ endAt: null }, { endAt: { gte: now } }] },
@@ -208,14 +212,21 @@ export async function buildSnapshot({ organizationId, place, includePending = fa
       : Promise.resolve(null),
   ]);
 
-  const [inspiration, employeesOfMonth] = await Promise.all([inspirationFor(organizationId, now, place), employeesOfMonthFor(organizationId, now, place)]);
+  const [inspiration, employeesOfMonth, org] = await Promise.all([
+    inspirationFor(organizationId, now, place),
+    employeesOfMonthFor(organizationId, now, place),
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { tickerEnabled: true } }),
+  ]);
+  // Bandeau désactivé pour toute l'entité : il disparaît des écrans.
+  const tickerEnabled = org?.tickerEnabled ?? true;
 
   return {
     generatedAt: now.toISOString(),
     inspiration,
     employeesOfMonth,
     contents: contents.map(toPlayerContent),
-    ticker: ticker
+    tickerEnabled,
+    ticker: (tickerEnabled ? ticker : [])
       .sort((a, b) => Number(a.organizationId !== organizationId) - Number(b.organizationId !== organizationId))
       .map((t) => ({ id: t.id, text: t.text, language: t.language as Language, startAt: iso(t.startAt), endAt: iso(t.endAt) })),
     alert,

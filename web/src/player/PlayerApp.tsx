@@ -26,7 +26,8 @@ import { useScreenSession } from './session';
 import { Stage, STAGE_HEIGHT } from './Stage';
 import { Ticker, TICKER_HEIGHT } from './Ticker';
 import { isActive, useNow } from './useNow';
-import { reportSleeping, usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
+import { reportLogoMode, reportSleeping, usePairingSocket, useSnapshot, type SnapshotSource } from './useSnapshot';
+import { LogoScreen, useLogoMode } from './LogoMode';
 
 const params = new URLSearchParams(window.location.search);
 const typeFilter = params.get('type') as AnnouncementType | 'VIDEO' | 'INSPIRATION' | 'EMPLOYEE' | null;
@@ -102,6 +103,8 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
     () => (snapshot?.ticker ?? []).filter((m) => isActive(now, m.startAt, m.endAt)),
     [snapshot, now],
   );
+  // Bandeau retiré complètement par les RH pour l'entité (absent des anciens caches = affiché).
+  const tickerShown = snapshot?.tickerEnabled !== false;
 
   // Mise en veille planifiée (jamais en aperçu). Une alerte urgente réveille l'écran.
   const sleeping = !preview && !isAwake(snapshot?.sleep, now);
@@ -110,21 +113,35 @@ function Display({ source, preview = false }: { source: SnapshotSource; preview?
   // Son de l'alerte (répété en boucle) ; muet dans l'aperçu du back-office.
   const soundBlocked = useAlertSound(snapshot?.alert, !preview);
 
+  // « Logo seul » : touche L du clavier de l'écran (signalé à la supervision).
+  const logoMode = useLogoMode();
+  useEffect(() => reportLogoMode(logoMode), [logoMode]);
+
   if (sleeping && !snapshot?.alert) {
     // Écran noir : rien n'est affiché ni lu (vidéos arrêtées).
     return <div className="fixed inset-0 bg-black" aria-label="Écran en veille" />;
+  }
+
+  // Logo seul (sauf alerte urgente, qui passe toujours devant) : rien d'autre n'est affiché ni lu.
+  if (logoMode && !snapshot?.alert) {
+    return (
+      <Stage>
+        <LogoScreen />
+      </Stage>
+    );
   }
 
   return (
     <Stage>
       <div className="flex h-full flex-col">
         <Header online={online} safety={snapshot?.safety ?? null} />
-        <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - TICKER_HEIGHT }}>
+        {/* Bandeau désactivé pour l'entité : la zone principale prend sa place. */}
+        <main className="relative" style={{ height: STAGE_HEIGHT - HEADER_HEIGHT - (tickerShown ? TICKER_HEIGHT : 0) }}>
           <InspirationProvider data={snapshot?.inspiration ?? null}>
             <Rotation items={items} now={now} />
           </InspirationProvider>
         </main>
-        <Ticker messages={ticker} />
+        {tickerShown && <Ticker messages={ticker} />}
       </div>
       {/* L'alerte urgente recouvre tout l'écran. */}
       {snapshot?.alert && <AlertOverlay alert={snapshot.alert} soundBlocked={soundBlocked} />}

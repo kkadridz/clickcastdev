@@ -5,10 +5,11 @@
  * Les modifications sont réservées à l'Administrateur.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Eye, Link2, MonitorSmartphone, Moon, Pencil, Plus, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { Eye, Keyboard, Link2, ListVideo, MonitorSmartphone, Moon, Pencil, Plus, Sparkles, Trash2, Wifi, WifiOff } from 'lucide-react';
 import {
   ADMIN_EVENTS,
   fieldErrors,
+  LOGO_MODE_KEY,
   pairScreenSchema,
   PAIRING_CODE_LENGTH,
   type ScreenDto,
@@ -24,6 +25,7 @@ import { usePlaces, useAdminEvent } from '../realtime';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { AllowedNetworksCard } from './AllowedNetworksCard';
 import { PlacesCard, previewUrl } from './PlacesCard';
+import { ScreenContentsDialog } from './ScreenContentsDialog';
 
 const REFRESH_MS = 20_000;
 
@@ -142,6 +144,8 @@ export function ScreensPage() {
   const [pairErrors, setPairErrors] = useState<Record<string, string>>({});
   const [pairing, setPairing] = useState(false);
   const [editing, setEditing] = useState<{ id: string; draft: ScreenDraft; errors: Record<string, string> } | null>(null);
+  /** Écran dont on affiche les contenus (fenêtre « Contenus de l’écran »). */
+  const [contentsOf, setContentsOf] = useState<ScreenDto | null>(null);
 
   /** "il y a 3 min" dans la langue de l'interface. */
   const ago = (iso: string | null) => {
@@ -278,6 +282,23 @@ export function ScreensPage() {
 
       <div className="grid gap-6">
         <Card title={t('Écrans')}>
+          {/* Touche « logo seul » du clavier branché sur l'écran */}
+          <div className="mb-4 flex items-start gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <kbd className="flex size-12 shrink-0 items-center justify-center rounded-lg border-2 border-b-4 border-amber-300 bg-white text-xl font-black text-amber-900 shadow-sm">
+              {LOGO_MODE_KEY}
+            </kbd>
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Keyboard className="size-4" /> {t('Afficher uniquement le logo Baladna')}
+              </div>
+              <p className="mt-1">
+                {t('Sur le clavier branché à l’écran (mini PC), appuyez sur la touche {key} : l’écran n’affiche plus que le logo Baladna avec un effet d’éclairage. Appuyez de nouveau sur {key} pour revenir à l’affichage normal.', { key: LOGO_MODE_KEY })}
+              </p>
+              <p className="mt-1 text-amber-800/80">
+                {t('Le choix est gardé même après un redémarrage. Une alerte urgente reste toujours prioritaire. Les écrans concernés sont signalés ci-dessous.')}
+              </p>
+            </div>
+          </div>
           {screens === null ? (
             <Spinner />
           ) : screens.length === 0 ? (
@@ -326,6 +347,11 @@ export function ScreensPage() {
                       <div className={cn('font-semibold', !s.online ? 'text-red-600' : s.sleeping ? 'text-indigo-700' : 'text-emerald-700')}>
                         {!s.online ? t('Hors ligne') : s.sleeping ? t('En veille (planning)') : t('En ligne')}
                       </div>
+                      {s.online && s.logoMode && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800" title={t('Touche {key} du clavier de l’écran', { key: LOGO_MODE_KEY })}>
+                          <Sparkles className="size-3" /> {t('Logo seul affiché (touche {key})', { key: LOGO_MODE_KEY })}
+                        </div>
+                      )}
                       <div className="text-slate-500">
                         {t('Dernier signal :')} {ago(s.lastSeenAt)}
                       </div>
@@ -337,7 +363,10 @@ export function ScreensPage() {
                       </div>
                     </div>
                     <div className="flex gap-1">
-                      <a href={previewUrl(org.id, s.location ? `loc:${s.location.id}` : (s.zone?.id ?? 'none'))} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                      <Button variant="secondary" className="px-3" onClick={() => setContentsOf(s)} title={t('Voir et choisir les contenus affichés sur cet écran')}>
+                        <ListVideo className="size-4" /> {t('Contenus')}
+                      </Button>
+                      <a href={previewUrl(org.id, `screen:${s.id}`)} target="_blank" rel="noreferrer" title={t('Prévisualiser le contenu de cet écran')} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                         <Eye className="size-4" />
                       </a>
                       {canManage && (
@@ -383,8 +412,10 @@ export function ScreensPage() {
         onMessage={setMessage}
       />
 
+      {contentsOf && <ScreenContentsDialog screen={contentsOf} onClose={() => setContentsOf(null)} />}
+
       {/* Adresses IP autorisées à ajouter un écran (gestion réservée aux administrateurs de toutes les entités) */}
-      {access.canGlobally('screens.manage') && <AllowedNetworksCard />}
+      {access.canGlobally('screens.networks') && <AllowedNetworksCard />}
     </div>
   );
 }

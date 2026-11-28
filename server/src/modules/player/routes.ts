@@ -88,7 +88,7 @@ playerRouter.get('/snapshot', requireScreen, async (req, res) => {
   notifyAdmins();
   const sleepScheduleId = await effectiveScheduleId(screen);
   const place = await placeOfScreen(screen);
-  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ organizationId: screen.organizationId, place, sleepScheduleId }));
+  res.set('Cache-Control', 'no-store').json(await buildSnapshot({ organizationId: screen.organizationId, place, sleepScheduleId, screenId: screen.id }));
 });
 
 // --- Prévisualisation (back-office) -----------------------------------------------
@@ -102,6 +102,15 @@ playerRouter.get('/preview', requireAuth, async (req, res) => {
     return;
   }
   const q = typeof req.query.zone === 'string' ? req.query.zone : 'all';
+  // ?zone=screen:<id> : exactement ce qu'affiche cet écran (son lieu et ses contenus retirés).
+  if (q.startsWith('screen:')) {
+    const screen = await prisma.screen.findFirst({ where: { id: q.slice(7), organizationId: org } });
+    if (screen) {
+      const snapshot = await buildSnapshot({ organizationId: org, place: await placeOfScreen(screen), includePending: req.query.pending === '1', screenId: screen.id });
+      res.set('Cache-Control', 'no-store').json(snapshot);
+      return;
+    }
+  }
   const snapshot = await buildSnapshot({ organizationId: org, place: await previewPlace(org, q), includePending: req.query.pending === '1' });
   res.set('Cache-Control', 'no-store').json(snapshot);
 });

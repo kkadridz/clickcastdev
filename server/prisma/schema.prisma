@@ -40,6 +40,8 @@ model Organization {
   timezone  String   @default("Africa/Algiers")
   /// Suggestions de contenu : période couverte, en mois (1 à 12)
   suggestionMonths Int @default(6)
+  /// Bandeau défilant affiché sur les écrans de l'entité (false = bandeau retiré complètement)
+  tickerEnabled Boolean @default(true)
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -207,7 +209,7 @@ model Content {
   organization   Organization @relation("ContentOwner", fields: [organizationId], references: [id], onDelete: Cascade)
   /// ANNOUNCEMENT | VIDEO
   kind           String
-  /// Pour les annonces : NEW_JOINER | DAY_OFF | PROMOTION | IMPORTANT | CONGRATS | EVENT
+  /// Pour les annonces : NEW_JOINER | DAY_OFF | PROMOTION | IMPORTANT | CONGRATS | EVENT | SAFETY | … (cf. ANNOUNCEMENT_TYPES)
   type           String?
   title          String
   body           String       @default("")
@@ -251,12 +253,16 @@ model Content {
   congratsCategory String?
   /// Modèle de « Bienvenue » : STANDARD (cartes) | PROFILE (portrait et parcours)
   layout           String?
+  /// Champs propres aux autres types (menu, chiffres clés, EPI…), en JSON. Cf. announcementDetailsSchema.
+  details          String?
 
   persons       ContentPerson[]
   zones         ContentZone[]
   areas         ContentArea[]
   locations     ContentLocation[]
   organizations ContentOrganization[]
+  /// Écrans dont ce contenu a été retiré (exception au ciblage)
+  screenExclusions ScreenContentExclusion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -469,11 +475,26 @@ model Screen {
   sleepScheduleId  String?
   sleepSchedule    SleepSchedule? @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
   outages          ScreenOutage[]
+  /// Contenus retirés de cet écran seulement (le ciblage de l'annonce reste inchangé)
+  contentExclusions ScreenContentExclusion[]
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 }
 
 /// Historique des déconnexions d'un écran (gardé 30 jours).
+/// Exception au ciblage : ce contenu n'est PAS diffusé sur cet écran, même s'il le vise.
+model ScreenContentExclusion {
+  screenId    String
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  contentId   String
+  content     Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@id([screenId, contentId])
+  @@index([contentId])
+}
+
 model ScreenOutage {
   id             String       @id @default(cuid())
   organizationId String

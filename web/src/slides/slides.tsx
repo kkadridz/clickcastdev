@@ -1,5 +1,5 @@
 /**
- * Les 6 modèles de diapositives (un par type d'annonce).
+ * Modèles de diapositives des 6 premiers types d'annonce (les autres : moreSlides.tsx).
  * Chaque modèle reçoit l'annonce et l'heure actuelle (pour "dans 3 jours"…).
  */
 import {

@@ -7,12 +7,25 @@
  */
 import type { CSSProperties, ElementType, ReactNode } from 'react';
 import {
+  BriefcaseBusiness,
   CalendarClock,
   CalendarOff,
+  ClipboardCheck,
+  FileClock,
+  Flower2,
+  GraduationCap,
+  HandHeart,
+  HardHat,
+  Hourglass,
+  Medal,
   Megaphone,
+  MoonStar,
+  PackageOpen,
   PartyPopper,
+  Sunset,
   TrendingUp,
   UserPlus,
+  UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -32,6 +45,19 @@ export const TYPE_ICONS: Record<AnnouncementType, LucideIcon> = {
   IMPORTANT: Megaphone,
   CONGRATS: PartyPopper,
   EVENT: CalendarClock,
+  SAFETY: HardHat,
+  VISIT: ClipboardCheck,
+  TEAM_RECORD: Medal,
+  NEW_PRODUCT: PackageOpen,
+  CANTEEN_MENU: UtensilsCrossed,
+  TRAINING: GraduationCap,
+  JOB_OFFER: BriefcaseBusiness,
+  ADMIN_REMINDER: FileClock,
+  COUNTDOWN: Hourglass,
+  RETIREMENT: Sunset,
+  CONDOLENCES: Flower2,
+  OCCASION: MoonStar,
+  SOLIDARITY: HandHeart,
 };
 
 export const cn = (...classes: Array<string | false | null | undefined>) =>
@@ -66,17 +92,34 @@ export function Rise({
   );
 }
 
-/** Cadre commun : fond coloré du modèle, pastille du type, grande icône décorative. */
-export function SlideFrame({ content, children }: { content: PlayerContent; children: ReactNode }) {
+/**
+ * Cadre commun : fond coloré du modèle, pastille du type, grande icône décorative.
+ *  - label : texte de la pastille (par défaut, le nom du type) ;
+ *  - icon  : icône de la pastille et du filigrane (par défaut, celle du type) ;
+ *  - calm  : aucune animation (ex. condoléances).
+ */
+export function SlideFrame({
+  content,
+  children,
+  label,
+  icon,
+  calm = false,
+}: {
+  content: PlayerContent;
+  children: ReactNode;
+  label?: string;
+  icon?: LucideIcon;
+  calm?: boolean;
+}) {
   const type = content.type ?? 'IMPORTANT';
   const color = colorOf(content);
-  const Icon = TYPE_ICONS[type];
+  const Icon = icon ?? TYPE_ICONS[type];
 
   return (
     <div
       dir={dirOf(content.language)}
       lang={content.language}
-      className="absolute inset-0 overflow-hidden text-white"
+      className={cn('absolute inset-0 overflow-hidden text-white', calm && 'calm')}
       style={{ backgroundImage: `linear-gradient(135deg, ${color} 0%, ${darker(color, 45)} 100%)` }}
     >
       {/* Grande icône décorative en filigrane */}
@@ -89,7 +132,7 @@ export function SlideFrame({ content, children }: { content: PlayerContent; chil
       <div className="relative flex h-full flex-col px-24 pt-14 pb-16">
         <Rise className="flex items-center gap-4 self-start rounded-full bg-white/20 px-8 py-3 text-3xl font-bold">
           <Icon className="size-10" strokeWidth={2.2} />
-          {typeLabel(type, content.language)}
+          {label ?? typeLabel(type, content.language)}
         </Rise>
 
         <div className="mt-10 flex min-h-0 flex-1 gap-16">

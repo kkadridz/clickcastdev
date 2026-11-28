@@ -4,16 +4,24 @@
  *
  * Les dates sont saisies en heure locale de l'usine et envoyées au format ISO.
  */
-import type {
-  AnnouncementInput,
-  AnnouncementType,
-  CongratsCategory,
-  ContentDto,
-  Language,
-  PlayerContent,
-  SaveAction,
-  TargetMode,
-  WelcomeLayout,
+import {
+  PERSON_TYPES,
+  type AnnouncementDetails,
+  type AnnouncementDetailsInput,
+  type AnnouncementInput,
+  type AnnouncementType,
+  type CongratsCategory,
+  type ContentDto,
+  type Flavor,
+  type Language,
+  type OccasionKind,
+  type PlayerContent,
+  type PpeItem,
+  type SaveAction,
+  type SolidarityKind,
+  type TargetMode,
+  type VisitKind,
+  type WelcomeLayout,
 } from '@baladna/shared';
 
 export interface PersonForm {
@@ -27,6 +35,36 @@ export interface PersonForm {
   /** AAAA-MM-JJ */
   arrivalDate: string;
   message: string;
+}
+
+/** Une ligne « libellé → texte » (menu, ligne de bus, horaire). */
+export interface RowForm {
+  key: string;
+  label: string;
+  value: string;
+}
+
+/** Champs propres aux autres types d'annonce, tels que saisis. */
+export interface DetailsForm {
+  ppe: PpeItem[];
+  visitKind: VisitKind | '';
+  visitors: string;
+  team: string;
+  achievement: string;
+  productName: string;
+  flavor: Flavor | '';
+  rows: RowForm[];
+  trainer: string;
+  audience: string;
+  position: string;
+  department: string;
+  contact: string;
+  /** AAAA-MM-JJ : date limite, de lancement, d'effet… */
+  date: string;
+  years: string;
+  occasion: OccasionKind | '';
+  solidarityKind: SolidarityKind | '';
+  howTo: string;
 }
 
 export interface FormState {
@@ -49,6 +87,7 @@ export interface FormState {
   /** Modèle de « Bienvenue » : cartes ou portrait et parcours. */
   layout: WelcomeLayout;
   persons: PersonForm[];
+  details: DetailsForm;
   /** Ciblage : toute l'entité, certaines zones, ou plusieurs entités (groupe). */
   targetMode: TargetMode;
   areaIds: string[];
@@ -92,6 +131,114 @@ export const newPerson = (): PersonForm => ({
   message: '',
 });
 
+export const newRow = (label = '', value = ''): RowForm => ({ key: `r${++keySeq}`, label, value });
+
+export const emptyDetailsForm = (): DetailsForm => ({
+  ppe: [],
+  visitKind: '',
+  visitors: '',
+  team: '',
+  achievement: '',
+  productName: '',
+  flavor: '',
+  rows: [],
+  trainer: '',
+  audience: '',
+  position: '',
+  department: '',
+  contact: '',
+  date: '',
+  years: '',
+  occasion: '',
+  solidarityKind: '',
+  howTo: '',
+});
+
+function detailsFromDto(d: AnnouncementDetails | undefined): DetailsForm {
+  if (!d) return emptyDetailsForm();
+  return {
+    ppe: d.ppe,
+    visitKind: d.visitKind ?? '',
+    visitors: d.visitors ?? '',
+    team: d.team ?? '',
+    achievement: d.achievement ?? '',
+    productName: d.productName ?? '',
+    flavor: d.flavor ?? '',
+    rows: d.rows.map((r) => newRow(r.label, r.value)),
+    trainer: d.trainer ?? '',
+    audience: d.audience ?? '',
+    position: d.position ?? '',
+    department: d.department ?? '',
+    contact: d.contact ?? '',
+    date: toDateInput(d.date),
+    years: d.years == null ? '' : String(d.years),
+    occasion: d.occasion ?? '',
+    solidarityKind: d.solidarityKind ?? '',
+    howTo: d.howTo ?? '',
+  };
+}
+
+/** Pré-remplit quelques lignes utiles quand on choisit un type (menu, transport, chiffres clés). */
+export function adaptDetailsToType(d: DetailsForm, type: AnnouncementType): DetailsForm {
+  if (type === 'CANTEEN_MENU' && d.rows.length === 0) return { ...d, rows: [newRow('Entrée'), newRow('Plat principal'), newRow('Dessert')] };
+  return d;
+}
+
+const splitLines = (text: string) =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** Détails envoyés à l'API (le serveur ne garde que ceux du type). */
+function detailsToInput(d: DetailsForm): AnnouncementDetailsInput {
+  return {
+    ppe: d.ppe,
+    visitKind: d.visitKind || null,
+    visitors: d.visitors,
+    // Les lignes laissées entièrement vides sont ignorées.
+    team: d.team,
+    achievement: d.achievement,
+    productName: d.productName,
+    flavor: d.flavor || null,
+    rows: d.rows.filter((r) => r.label.trim() || r.value.trim()).map((r) => ({ label: r.label, value: r.value })),
+    trainer: d.trainer,
+    audience: d.audience,
+    position: d.position,
+    department: d.department,
+    contact: d.contact,
+    date: fromDateInput(d.date),
+    years: d.years.trim() === '' ? null : Number(d.years),
+    occasion: d.occasion || null,
+    solidarityKind: d.solidarityKind || null,
+    howTo: d.howTo,
+  };
+}
+
+/** Détails pour l'aperçu (sans validation : on montre ce qui est saisi). */
+function detailsToPreview(d: DetailsForm): AnnouncementDetails {
+  return {
+    ppe: d.ppe,
+    visitKind: d.visitKind || null,
+    visitors: orNull(d.visitors),
+    team: orNull(d.team),
+    achievement: orNull(d.achievement),
+    productName: orNull(d.productName) ?? 'Nom du produit',
+    flavor: d.flavor || null,
+    rows: d.rows.filter((r) => r.label.trim() || r.value.trim()).map((r) => ({ label: r.label.trim(), value: r.value.trim() })),
+    trainer: orNull(d.trainer),
+    audience: orNull(d.audience),
+    position: orNull(d.position) ?? 'Intitulé du poste',
+    department: orNull(d.department),
+    contact: orNull(d.contact),
+    date: fromDateInput(d.date),
+    years: d.years.trim() && Number.isFinite(Number(d.years)) ? Number(d.years) : null,
+    occasion: d.occasion || null,
+    solidarityKind: d.solidarityKind || null,
+    howTo: orNull(d.howTo),
+  };
+}
+
 export function emptyForm(): FormState {
   const now = new Date();
   now.setSeconds(0, 0);
@@ -112,6 +259,7 @@ export function emptyForm(): FormState {
     congratsCategory: '',
     layout: 'STANDARD',
     persons: [],
+    details: emptyDetailsForm(),
     targetMode: 'ENTITY',
     areaIds: [],
     zoneIds: [],
@@ -137,6 +285,7 @@ export function fromDto(c: ContentDto): FormState {
     offTo: toDateInput(c.offTo),
     congratsCategory: c.congratsCategory ?? '',
     layout: c.layout ?? 'STANDARD',
+    details: detailsFromDto(c.details),
     targetMode: c.targetMode,
     areaIds: c.areaIds,
     zoneIds: c.zoneIds,
@@ -158,13 +307,34 @@ export function fromDto(c: ContentDto): FormState {
 /** Ajuste la liste des personnes quand on change de type d'annonce. */
 export function adaptPersonsToType(persons: PersonForm[], type: AnnouncementType): PersonForm[] {
   if (type === 'NEW_JOINER') return persons.length ? persons : [newPerson()];
-  if (type === 'PROMOTION') return [persons[0] ?? newPerson()];
-  if (type === 'CONGRATS') return persons.slice(0, 1);
+  if (type === 'PROMOTION' || type === 'RETIREMENT') return [persons[0] ?? newPerson()];
+  if (type === 'CONGRATS' || type === 'CONDOLENCES') return persons.slice(0, 1);
   return persons;
 }
 
-export const hasPersons = (type: AnnouncementType | null) =>
-  type === 'NEW_JOINER' || type === 'PROMOTION' || type === 'CONGRATS';
+/** Types dont le modèle d'écran n'affiche pas d'image (le champ « Image » est masqué). */
+export const NO_IMAGE_TYPES: readonly AnnouncementType[] = [
+  'SAFETY',
+  'TRAINING',
+  'ADMIN_REMINDER',
+  'COUNTDOWN',
+  'RETIREMENT',
+  'CONDOLENCES',
+  'OCCASION',
+  'SOLIDARITY',
+];
+const imageOf = (s: FormState) => (s.type && NO_IMAGE_TYPES.includes(s.type) ? null : s.imageId);
+
+export const hasPersons = (type: AnnouncementType | null) => !!type && PERSON_TYPES.includes(type);
+
+/** Compte à rebours sans date de fin : il quitte les écrans le soir du jour J. */
+function endOfEventDay(s: FormState): string | null {
+  if (s.type !== 'COUNTDOWN' || s.endAt || !s.eventAt) return null;
+  const d = new Date(s.eventAt);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+}
 
 // --- Envoi à l'API -------------------------------------------------------
 export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
@@ -173,9 +343,9 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
     language: s.language,
     title: s.title,
     body: s.body,
-    imageId: s.imageId,
+    imageId: imageOf(s),
     startAt: fromDateTimeInput(s.startAt) ?? '',
-    endAt: fromDateTimeInput(s.endAt),
+    endAt: fromDateTimeInput(s.endAt) ?? endOfEventDay(s),
     durationSec: Number(s.durationSec),
     priority: Number(s.priority),
     eventAt: fromDateTimeInput(s.eventAt),
@@ -194,6 +364,7 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
       arrivalDate: fromDateInput(p.arrivalDate),
       message: p.message,
     })),
+    details: detailsToInput(s.details),
     targetMode: s.targetMode,
     areaIds: s.areaIds,
     zoneIds: s.zoneIds,
@@ -220,7 +391,7 @@ export function toPreview(s: FormState): PlayerContent {
     endAt: fromDateTimeInput(s.endAt),
     durationSec: Number(s.durationSec) || 10,
     priority: Number(s.priority) || 0,
-    imageUrl: mediaUrl(s.imageId),
+    imageUrl: mediaUrl(imageOf(s)),
     videoUrl: null,
     muted: true,
     eventAt: fromDateTimeInput(s.eventAt),
@@ -239,5 +410,6 @@ export function toPreview(s: FormState): PlayerContent {
       arrivalDate: fromDateInput(p.arrivalDate),
       message: orNull(p.message),
     })),
+    details: detailsToPreview(s.details),
   };
 }

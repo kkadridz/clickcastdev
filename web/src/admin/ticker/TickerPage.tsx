@@ -3,7 +3,7 @@
  * dates de validité, avec un aperçu du bandeau tel qu'il défile à l'écran.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Power, PowerOff, Trash2 } from 'lucide-react';
 import {
   fieldErrors,
   LANGUAGE_LABELS,
@@ -14,6 +14,7 @@ import {
   type TargetMode,
   type TickerInput,
   type TickerMessageDto,
+  type TickerSettingsDto,
 } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { Ticker, TICKER_HEIGHT } from '../../player/Ticker';
@@ -23,6 +24,7 @@ import { toDateTimeInput } from '../announcements/formState';
 import { Alert, Badge, Button, Card, Field, Spinner, inputClass } from '../ui';
 import { useOrg } from '../org';
 import { TargetField } from '../ZoneTargetField';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
 import { useT } from '../i18n';
 
 // --- Formulaire d'un message ---------------------------------------------------
@@ -178,8 +180,26 @@ export function TickerPage() {
   const { can } = useOrg();
   const now = new Date();
 
+  // Bandeau complet : activé ou retiré de tous les écrans de l'entité.
+  const [settings, setSettings] = useState<TickerSettingsDto | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  async function setTickerEnabled(enabled: boolean) {
+    if (!enabled && !window.confirm(t('Retirer complètement le bandeau défilant de tous les écrans de l’entité ? Les messages sont conservés.'))) return;
+    setSavingSettings(true);
+    setMessage(null);
+    try {
+      setSettings(await api<TickerSettingsDto>('/ticker/settings', { method: 'PUT', body: { enabled } }));
+      setMessage({ kind: 'success', text: enabled ? t('Bandeau défilant activé : il réapparaît sur les écrans.') : t('Bandeau défilant désactivé : il a disparu des écrans.') });
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : t('Action impossible') });
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
   const load = useCallback(async () => {
     try {
+      void api<TickerSettingsDto>('/ticker/settings').then(setSettings).catch(() => undefined);
       setItems(await api<TickerMessageDto[]>('/ticker'));
     } catch (err) {
       setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : 'Chargement impossible' });
@@ -201,8 +221,23 @@ export function TickerPage() {
     }
   }
 
-  const toggle = (m: TickerMessageDto) =>
-    run(() => api(`/ticker/${m.id}`, { method: 'PUT', body: { ...toInput(fromDto(m)), active: !m.active } }));
+  // Sélection multiple : activer / désactiver plusieurs messages en une fois (ceux que l'on gère).
+  const selection = useSelection(useMemo(() => (items ?? []).filter((m) => m.can.edit).map((m) => m.id), [items]));
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: 'success', text: await applyEnabled('/ticker/bulk-enabled', ids, enabled, t) });
+      selection.clear();
+      await load();
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : t('Action impossible') });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+  const toggle = (m: TickerMessageDto) => setEnabled([m.id], !m.active);
 
   const move = (index: number, delta: -1 | 1) => {
     if (!items) return;
@@ -232,10 +267,43 @@ export function TickerPage() {
         </Alert>
       )}
 
-      <Card title={t('Aperçu – {n} message(s) à l’écran maintenant', { n: live.length })}>
-        <div dir="ltr">
-          <TickerPreview messages={live} />
-        </div>
+      {settings && (
+        <section
+          className={cn(
+            'flex flex-wrap items-center gap-4 rounded-xl border p-5',
+            settings.enabled ? 'border-emerald-200 bg-emerald-50' : 'border-amber-300 bg-amber-50',
+          )}
+        >
+          {settings.enabled ? <Power className="size-8 shrink-0 text-emerald-600" /> : <PowerOff className="size-8 shrink-0 text-amber-700" />}
+          <div className="min-w-0 flex-1">
+            <p className={cn('font-bold', settings.enabled ? 'text-emerald-800' : 'text-amber-900')}>
+              {settings.enabled ? t('Bandeau défilant activé sur les écrans') : t('Bandeau défilant désactivé sur tous les écrans')}
+            </p>
+            <p className="text-sm text-slate-600">
+              {settings.enabled
+                ? t('Les messages actifs défilent en bas de tous les écrans de l’entité.')
+                : t('Le bandeau n’apparaît plus : les annonces occupent toute la hauteur. Les messages sont conservés.')}
+            </p>
+          </div>
+          {settings.canManage ? (
+            <Button variant={settings.enabled ? 'secondary' : 'success'} loading={savingSettings} onClick={() => void setTickerEnabled(!settings.enabled)}>
+              {settings.enabled ? <PowerOff className="size-4" /> : <Power className="size-4" />}
+              {settings.enabled ? t('Désactiver le bandeau') : t('Activer le bandeau')}
+            </Button>
+          ) : (
+            <span className="text-xs text-slate-500">{t('Réservé aux personnes qui gèrent le bandeau de toute l’entité')}</span>
+          )}
+        </section>
+      )}
+
+      <Card title={t('Aperçu – {n} message(s) à l’écran maintenant', { n: settings?.enabled === false ? 0 : live.length })}>
+        {settings?.enabled === false ? (
+          <p className="py-6 text-center text-sm text-amber-800">{t('Bandeau désactivé : rien ne défile sur les écrans.')}</p>
+        ) : (
+          <div dir="ltr">
+            <TickerPreview messages={live} />
+          </div>
+        )}
       </Card>
 
       {can('ticker.manage') && (
@@ -258,6 +326,8 @@ export function TickerPage() {
         ) : items.length === 0 ? (
           <p className="py-8 text-center text-sm text-slate-500">{t('Aucun message.')}</p>
         ) : (
+          <div className="space-y-3">
+          <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
           <ul className="divide-y divide-slate-100">
             {items.map((m, i) =>
               editingId === m.id ? (
@@ -274,7 +344,8 @@ export function TickerPage() {
                   />
                 </li>
               ) : (
-                <li key={m.id} className={cn('flex items-center gap-3 py-3', !m.active && 'opacity-60')}>
+                <li key={m.id} className={cn('flex items-center gap-3 py-3', !m.active && 'opacity-60', selection.has(m.id) && 'bg-brand/5')}>
+                  <SelectBox checked={selection.has(m.id)} onChange={() => selection.toggle(m.id)} disabled={!m.can.edit} label={t('Sélectionner « {title} »', { title: m.text })} />
                   <div className="flex flex-col">
                     <button type="button" disabled={i === 0 || !m.can.edit} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:invisible" aria-label={t('Monter')}>
                       <ArrowUp className="size-4" />
@@ -327,6 +398,7 @@ export function TickerPage() {
               ),
             )}
           </ul>
+          </div>
         )}
       </Card>
     </div>

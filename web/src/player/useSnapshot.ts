@@ -33,6 +33,14 @@ export function reportSleeping(sleeping: boolean) {
   window.dispatchEvent(new Event(SLEEP_EVENT)); // signal de vie immédiat
 }
 
+/** Logo seul affiché (touche du clavier), transmis lui aussi avec le signal de vie. */
+let logoModeNow = false;
+export function reportLogoMode(on: boolean) {
+  if (on === logoModeNow) return;
+  logoModeNow = on;
+  window.dispatchEvent(new Event(SLEEP_EVENT)); // signal de vie immédiat
+}
+
 function loadCached(): PlayerSnapshot | null {
   try {
     const raw = localStorage.getItem(SNAPSHOT_KEY);
@@ -114,6 +122,7 @@ export function useSnapshot(source: SnapshotSource | null): SnapshotState {
         appVersion: __APP_VERSION__,
         resolution: `${screen.width}x${screen.height}`,
         sleeping: sleepingNow,
+        logoMode: logoModeNow,
       });
     const beat = setInterval(heartbeat, HEARTBEAT_INTERVAL_MS);
     window.addEventListener(SLEEP_EVENT, heartbeat);

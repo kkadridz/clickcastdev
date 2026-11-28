@@ -4,6 +4,9 @@
  *  GET    /api/ticker            liste (messages de l'entité + messages de groupe qui la visent)
  *  POST   /api/ticker            ajout (en fin de liste)
  *  PUT    /api/ticker/order      nouvel ordre { ids: [...] } (messages de l'entité)
+ *  POST   /api/ticker/bulk-enabled  activer / désactiver plusieurs messages { ids, enabled }
+ *  GET    /api/ticker/settings   bandeau activé ou non pour toute l'entité
+ *  PUT    /api/ticker/settings   activer / désactiver complètement le bandeau { enabled }
  *  PUT    /api/ticker/:id        modification (texte, langue, activation, dates, ciblage)
  *  DELETE /api/ticker/:id        suppression
  *
@@ -13,7 +16,18 @@
  * sont diffusés dès l'enregistrement.
  */
 import { Router, type Request, type Response } from 'express';
-import { fieldErrors, tickerInputSchema, tickerOrderSchema, type Access, type Language, type TickerMessageDto } from '@baladna/shared';
+import {
+  bulkEnabledSchema,
+  fieldErrors,
+  tickerInputSchema,
+  tickerOrderSchema,
+  tickerSettingsSchema,
+  type Access,
+  type BulkEnabledResult,
+  type Language,
+  type TickerMessageDto,
+  type TickerSettingsDto,
+} from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
 import { notifyPlayers } from '../../realtime';
@@ -138,6 +152,54 @@ tickerRouter.put('/order', async (req, res) => {
   await audit(req, 'REORDER', 'TickerMessage', null, { count: allowed.size });
   notifyPlayers();
   res.json(await list(req));
+});
+
+// --- Bandeau complet (toute l'entité) ------------------------------------------------
+async function tickerSettings(req: Request): Promise<TickerSettingsDto> {
+  const org = await prisma.organization.findUnique({ where: { id: req.orgId! }, select: { tickerEnabled: true } });
+  return { enabled: org?.tickerEnabled ?? true, canManage: req.access!.canWholeOrg('ticker.toggleAll', req.orgId!) };
+}
+
+tickerRouter.get('/settings', async (req, res) => {
+  res.json(await tickerSettings(req));
+});
+
+/** Activer / désactiver complètement le bandeau sur tous les écrans de l'entité (messages conservés). */
+tickerRouter.put('/settings', async (req, res) => {
+  if (!req.access!.canWholeOrg('ticker.toggleAll', req.orgId!)) {
+    return forbidden(res, 'Il faut le privilège « Activer / désactiver tout le bandeau » sur toute l’entité');
+  }
+  const parsed = tickerSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Réglage invalide' });
+    return;
+  }
+  await prisma.organization.update({ where: { id: req.orgId! }, data: { tickerEnabled: parsed.data.enabled } });
+  await audit(req, parsed.data.enabled ? 'ACTIVATE' : 'DEACTIVATE', 'TickerSettings', req.orgId!, { name: 'Bandeau défilant' });
+  notifyPlayers();
+  res.json(await tickerSettings(req));
+});
+
+/** Activer / désactiver plusieurs messages à la fois (seulement ceux que l'on gère). */
+tickerRouter.post('/bulk-enabled', async (req, res) => {
+  const parsed = bulkEnabledSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Sélection invalide', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const { ids, enabled } = parsed.data;
+  const rows = await prisma.tickerMessage.findMany({ where: { id: { in: ids }, ...visibleInOrg(req.orgId!) }, include });
+  const allowed = rows.filter((t) => req.access!.canActOn('ticker.manage', targetOf(t)));
+  const changed = allowed.filter((t) => t.active !== enabled);
+  if (changed.length) {
+    await prisma.tickerMessage.updateMany({ where: { id: { in: changed.map((t) => t.id) } }, data: { active: enabled } });
+    for (const t of changed) {
+      await audit(req, enabled ? 'ACTIVATE' : 'DEACTIVATE', 'TickerMessage', t.id, { text: t.text }, undefined, t.organizationId);
+    }
+    notifyPlayers();
+  }
+  const body: BulkEnabledResult = { updated: allowed.length, skipped: ids.length - allowed.length };
+  res.json(body);
 });
 
 tickerRouter.put('/:id', async (req, res) => {

@@ -297,6 +297,172 @@ async function main() {
     },
   });
 
+  // --- Autres types d'annonce (un exemple de chacun) ---------------------
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'SAFETY',
+      title: 'Zone de conditionnement : EPI obligatoires',
+      body: 'Avant d’entrer, vérifiez votre équipement. Aucun accès sans protection complète.',
+      eventLocation: 'Ligne de conditionnement',
+      priority: 6,
+      durationSec: 12,
+      details: JSON.stringify({ ppe: ['HELMET', 'GLASSES', 'EARPLUGS', 'GLOVES', 'SHOES', 'HAIRNET'] }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'VISIT',
+      title: 'Audit FSSC 22000',
+      body: 'Merci de ranger vos postes, de compléter les enregistrements et de porter une tenue propre.',
+      eventAt: day(6, 9, 0),
+      eventLocation: 'Réception lait, ligne yaourt, laboratoire',
+      durationSec: 12,
+      details: JSON.stringify({ visitKind: 'AUDIT', visitors: 'Auditeurs Bureau Veritas' }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'TEAM_RECORD',
+      title: 'Nouveau record de production !',
+      body: 'Bravo à toute l’équipe pour ce travail remarquable, dans le respect de la qualité et de la sécurité.',
+      durationSec: 12,
+      details: JSON.stringify({ team: 'Ligne 3 – Équipe B', achievement: '52 000 pots en un poste' }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'NEW_PRODUCT',
+      title: 'Bientôt dans les magasins',
+      body: 'Notre nouveau yaourt à boire, préparé avec le lait de nos fermes. Fabriqué ici, par vous !',
+      durationSec: 12,
+      details: JSON.stringify({ productName: 'Yaourt à boire fraise 1 L', flavor: 'STRAWBERRY', date: day(15).toISOString() }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'CANTEEN_MENU',
+      title: 'Menu du jour',
+      body: 'Bon appétit à tous !',
+      durationSec: 15,
+      details: JSON.stringify({ rows: [
+          { label: 'Entrée', value: 'Chorba frik\nSalade variée' },
+          { label: 'Plat principal', value: 'Couscous au poulet\nou Lentilles aux légumes' },
+          { label: 'Dessert', value: 'Fruit de saison\nYaourt Baladna' },
+        ] }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'TRAINING',
+      title: 'Formation : bonnes pratiques d’hygiène',
+      body: 'Formation obligatoire pour les nouveaux opérateurs et rappel pour les chefs d’équipe.',
+      eventAt: day(4, 10, 0),
+      eventLocation: 'Salle de formation – bâtiment administratif',
+      durationSec: 15,
+      details: JSON.stringify({ trainer: 'Service qualité', audience: 'Opérateurs et chefs d’équipe production' }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'JOB_OFFER',
+      title: 'Nous recrutons en interne',
+      body: 'Diagnostic des pannes, maintenance préventive des lignes. Profil : technicien en électromécanique, 2 ans d’expérience.',
+      durationSec: 15,
+      details: JSON.stringify({ position: 'Technicien de maintenance', department: 'Maintenance', contact: 'Service RH – bureau 12', date: day(20).toISOString() }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'ADMIN_REMINDER',
+      title: 'Visite médicale annuelle',
+      body: 'Pensez à prendre rendez-vous auprès de l’infirmerie avant la date limite.',
+      durationSec: 10,
+      details: JSON.stringify({ date: day(10).toISOString() }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'COUNTDOWN',
+      title: 'Journée portes ouvertes familles',
+      body: 'Préparez-vous à accueillir vos proches à l’usine !',
+      eventAt: day(12, 10, 0),
+      endAt: day(12, 23, 59),
+      durationSec: 10,
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'RETIREMENT',
+      title: 'Bonne retraite Ahmed !',
+      body: 'Merci pour ton engagement, ta bonne humeur et tout ce que tu as transmis aux équipes. Profite bien !',
+      durationSec: 12,
+      persons: { create: [
+        { fullName: 'Ahmed Khelifi', jobTitle: 'Chef de quai', department: 'Logistique' },
+      ] },
+      details: JSON.stringify({ years: 32 }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'CONDOLENCES',
+      title: 'Condoléances',
+      body: 'La direction et l’ensemble du personnel présentent leurs sincères condoléances à notre collègue et à sa famille.',
+      durationSec: 10,
+      persons: { create: [
+        { fullName: 'Samir Benaissa', department: 'Production' },
+      ] },
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'OCCASION',
+      language: 'ar',
+      title: 'كل عام وأنتم بخير',
+      body: 'تتمنى الإدارة لجميع العمال وعائلاتهم شهراً مباركاً.',
+      durationSec: 12,
+      details: JSON.stringify({ occasion: 'RAMADAN', rows: [
+          { label: 'الإدارة', value: '08:00 – 14:00' },
+          { label: 'الإنتاج', value: 'حسب المناوبة' },
+        ] }),
+    },
+  });
+
+  await prisma.content.create({
+    data: {
+      ...base,
+      type: 'SOLIDARITY',
+      title: 'Collecte de sang à l’usine',
+      body: 'Un don peut sauver jusqu’à trois vies. Le camion du centre de transfusion sera présent toute la matinée.',
+      eventAt: day(8, 8, 30),
+      eventLocation: 'Parking principal',
+      durationSec: 12,
+      details: JSON.stringify({ solidarityKind: 'BLOOD', howTo: 'Inscription auprès du service RH ou directement sur place' }),
+    },
+  });
+
   // 12. Annonce en attente de validation : NE DOIT PAS apparaître sur les écrans
   await prisma.content.create({
     data: {

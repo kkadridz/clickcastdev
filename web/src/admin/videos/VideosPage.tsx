@@ -1,12 +1,15 @@
 /**
- * Liste des vidéos de la rotation (vignettes), avec validation et suppression.
+ * Liste des vidéos de la rotation (vignettes), avec validation, suppression et
+ * activation / désactivation de l'affichage (une vidéo ou plusieurs cochées).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { Check, CircleAlert, Clapperboard, LoaderCircle, Pencil, Plus, Trash2, VolumeX, Volume2, X } from 'lucide-react';
+import { Check, CircleAlert, Clapperboard, LoaderCircle, Pencil, Plus, Power, Trash2, VolumeX, Volume2, X } from 'lucide-react';
 import type { ContentDto } from '@baladna/shared';
 import { api, ApiError } from '../../lib/api';
 import { BroadcastBadge, StatusBadge } from '../announcements/badges';
+import { applyEnabled, BulkBar, SelectBox, useSelection } from '../BulkSelection';
+import { cn } from '../../slides/parts';
 import { useOrg } from '../org';
 import { useT } from '../i18n';
 import { Alert, Button, Spinner, buttonClass } from '../ui';
@@ -45,6 +48,24 @@ export function VideosPage() {
     const timer = setTimeout(() => void load(), 3000);
     return () => clearTimeout(timer);
   }, [items, load]);
+
+  // Sélection multiple : seulement les vidéos dont on peut activer / désactiver l'affichage.
+  const toggleable = useMemo(() => (items ?? []).filter((v) => v.can.toggle).map((v) => v.id), [items]);
+  const selection = useSelection(toggleable);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  async function setEnabled(ids: string[], enabled: boolean) {
+    setBulkBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: 'success', text: await applyEnabled('/contents/bulk-enabled', ids, enabled, t) });
+      selection.clear();
+      await load();
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : t('Action impossible') });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   async function run(action: () => Promise<unknown>, success: string) {
     setMessage(null);
@@ -86,9 +107,19 @@ export function VideosPage() {
           <p className="mt-2">{t('Aucune vidéo pour l’instant.')}</p>
         </div>
       ) : (
+        <>
+        <BulkBar selection={selection} onApply={setEnabled} busy={bulkBusy} />
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((v) => (
-            <article key={v.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+            <article
+              key={v.id}
+              className={cn('relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs', !v.enabled && 'opacity-60', selection.has(v.id) && 'ring-2 ring-brand/50')}
+            >
+              {v.can.toggle && (
+                <span className="absolute start-2 top-2 z-10 rounded-md bg-white/90 px-1.5 pt-0.5 pb-1 shadow-sm">
+                  <SelectBox checked={selection.has(v.id)} onChange={() => selection.toggle(v.id)} label={t('Sélectionner « {title} »', { title: v.title })} />
+                </span>
+              )}
               <Link to={`/videos/${v.id}`} className="relative block aspect-video bg-slate-900">
                 {v.video?.status === 'PROCESSING' ? (
                   <span className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80">
@@ -142,6 +173,17 @@ export function VideosPage() {
                       </Button>
                     </>
                   )}
+                  {v.can.toggle && (
+                    <Button
+                      variant="ghost"
+                      className="px-2.5"
+                      disabled={bulkBusy}
+                      onClick={() => void setEnabled([v.id], !v.enabled)}
+                      title={v.enabled ? t('Désactiver l’affichage') : t('Activer l’affichage')}
+                    >
+                      <Power className={cn('size-4', v.enabled ? 'text-emerald-600' : 'text-slate-400')} />
+                    </Button>
+                  )}
                   <Link to={`/videos/${v.id}`} className={buttonClass('ghost', 'px-2.5')} title={t('Modifier')}>
                     <Pencil className="size-4" />
                   </Link>
@@ -163,6 +205,7 @@ export function VideosPage() {
             </article>
           ))}
         </div>
+        </>
       )}
     </div>
   );

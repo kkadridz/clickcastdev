@@ -28,6 +28,11 @@ import {
   announcementInputSchema,
   bulkEnabledSchema,
   CONTENT_KINDS,
+  DETAIL_KEYS,
+  EVENT_AT_TYPES,
+  EVENT_LOCATION_TYPES,
+  PERSON_TYPES,
+  pickDetails,
   fieldErrors,
   rejectSchema,
   videoInputSchema,
@@ -95,6 +100,7 @@ async function contentFields(p: Parsed) {
       offTo: null,
       congratsCategory: null,
       layout: null,
+      details: null,
     };
   }
   const d = p.data;
@@ -110,12 +116,14 @@ async function contentFields(p: Parsed) {
     endAt: toDate(d.endAt),
     durationSec: d.durationSec,
     priority: d.priority,
-    eventAt: d.type === 'EVENT' ? toDate(d.eventAt) : null,
-    eventLocation: d.type === 'EVENT' ? d.eventLocation : null,
+    eventAt: EVENT_AT_TYPES.includes(d.type) ? toDate(d.eventAt) : null,
+    eventLocation: EVENT_LOCATION_TYPES.includes(d.type) ? d.eventLocation : null,
     offFrom: d.type === 'DAY_OFF' ? toDate(d.offFrom) : null,
     offTo: d.type === 'DAY_OFF' ? toDate(d.offTo ?? d.offFrom) : null,
     congratsCategory: d.type === 'CONGRATS' ? d.congratsCategory : null,
     layout: d.type === 'NEW_JOINER' ? (d.layout ?? 'STANDARD') : null,
+    // Seuls les champs utiles au type sont gardés.
+    details: DETAIL_KEYS[d.type].length ? JSON.stringify(pickDetails(d.type, d.details)) : null,
   };
 }
 
@@ -123,7 +131,7 @@ async function contentFields(p: Parsed) {
 function personRows(p: Parsed) {
   if (p.kind === 'VIDEO') return [];
   const d = p.data;
-  if (!['NEW_JOINER', 'PROMOTION', 'CONGRATS'].includes(d.type)) return [];
+  if (!PERSON_TYPES.includes(d.type)) return [];
   return d.persons.map((person, i) => ({
     fullName: person.fullName,
     photoId: person.photoId,
@@ -131,7 +139,7 @@ function personRows(p: Parsed) {
     newJobTitle: d.type === 'PROMOTION' ? person.newJobTitle : null,
     department: person.department,
     arrivalDate: d.type === 'NEW_JOINER' ? toDate(person.arrivalDate) : null,
-    message: d.type === 'CONGRATS' ? null : person.message,
+    message: d.type === 'NEW_JOINER' || d.type === 'PROMOTION' ? person.message : null,
     sortOrder: i,
   }));
 }

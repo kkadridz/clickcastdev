@@ -45,7 +45,7 @@ export interface Occasion {
   countries: readonly CountryCode[] | 'ALL';
   rule: OccasionRule;
   /** Modèle d'annonce quand ce n'est pas un jour férié dans le pays. */
-  type: Exclude<AnnouncementType, 'NEW_JOINER' | 'PROMOTION'>;
+  type: 'IMPORTANT' | 'CONGRATS' | 'DAY_OFF' | 'EVENT';
   /** Jours fériés par pays : l'annonce devient alors une « journée off ». */
   daysOff?: Partial<Record<CountryCode, number>>;
   /** Affichage à l'écran : nombre de jours avant la date… */

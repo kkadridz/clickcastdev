@@ -14,86 +14,115 @@
 // ---------------------------------------------------------------------
 // Catalogue des privilèges (affiché dans « Rôles et privilèges »)
 // ---------------------------------------------------------------------
+export const PERMISSION_SECTIONS = [
+  { key: 'content', label: 'Contenus diffusés' },
+  { key: 'devices', label: 'Écrans et lieux' },
+  { key: 'safety', label: 'Sécurité' },
+  { key: 'admin', label: 'Administration' },
+] as const;
+export type PermissionSection = (typeof PERMISSION_SECTIONS)[number]['key'];
+
 export const PERMISSION_GROUPS = [
   {
     key: 'announcements',
+    section: 'content',
     label: 'Annonces',
     permissions: [
-      { key: 'announcements.view', label: 'Voir' },
-      { key: 'announcements.edit', label: 'Créer et modifier (soumettre à validation)' },
-      { key: 'announcements.delete', label: 'Supprimer' },
-      { key: 'announcements.approve', label: 'Valider / refuser' },
-      { key: 'announcements.publish', label: 'Publier sans validation' },
+      { key: 'announcements.view', label: 'Voir', hint: 'Consulter la liste des annonces et leur aperçu.' },
+      { key: 'announcements.edit', label: 'Créer et modifier (soumettre à validation)', hint: 'Les annonces créées attendent la validation d’une personne autorisée.' },
+      { key: 'announcements.delete', label: 'Supprimer', hint: 'Une annonce déjà diffusée ne peut être supprimée que par une personne qui peut aussi la valider ou la publier.' },
+      { key: 'announcements.approve', label: 'Valider / refuser', hint: 'Valider ou refuser les annonces des autres, et activer / désactiver leur affichage.' },
+      { key: 'announcements.publish', label: 'Publier sans validation', hint: 'Les annonces de cette personne sont diffusées directement, sans passer par la validation.' },
+    ],
+  },
+  {
+    key: 'suggestions',
+    section: 'content',
+    label: 'Suggestions et calendrier',
+    permissions: [
+      { key: 'suggestions.use', label: 'Utiliser les suggestions', hint: 'Voir les suggestions de contenu (fêtes, journées mondiales…), en faire des annonces, ajouter ses propres dates.' },
+      { key: 'suggestions.configure', label: 'Régler les suggestions et le calendrier en ligne', hint: 'Choisir les pays et les catégories suivis, lancer la synchronisation du calendrier.' },
     ],
   },
   {
     key: 'videos',
+    section: 'content',
     label: 'Vidéos',
     permissions: [
-      { key: 'videos.view', label: 'Voir' },
-      { key: 'videos.edit', label: 'Créer et modifier (soumettre à validation)' },
-      { key: 'videos.delete', label: 'Supprimer' },
-      { key: 'videos.approve', label: 'Valider / refuser' },
-      { key: 'videos.publish', label: 'Publier sans validation' },
+      { key: 'videos.view', label: 'Voir', hint: 'Consulter la liste des vidéos.' },
+      { key: 'videos.edit', label: 'Créer et modifier (soumettre à validation)', hint: 'Envoyer une vidéo et la soumettre à validation.' },
+      { key: 'videos.delete', label: 'Supprimer', hint: 'Une vidéo déjà diffusée ne peut être supprimée que par une personne qui peut aussi la valider ou la publier.' },
+      { key: 'videos.approve', label: 'Valider / refuser', hint: 'Valider ou refuser les vidéos des autres, et activer / désactiver leur affichage.' },
+      { key: 'videos.publish', label: 'Publier sans validation', hint: 'Les vidéos de cette personne sont diffusées directement.' },
     ],
   },
   {
     key: 'ticker',
+    section: 'content',
     label: 'Bandeau défilant',
     permissions: [
-      { key: 'ticker.view', label: 'Voir' },
-      { key: 'ticker.manage', label: 'Ajouter, modifier, activer, supprimer' },
+      { key: 'ticker.view', label: 'Voir', hint: 'Consulter les messages du bandeau.' },
+      { key: 'ticker.manage', label: 'Ajouter, modifier, activer, supprimer', hint: 'Gérer les messages du bandeau et leur ordre.' },
+      { key: 'ticker.toggleAll', label: 'Activer / désactiver tout le bandeau', hint: 'Interrupteur général : afficher ou masquer le bandeau sur tous les écrans de l’entité.' },
     ],
   },
   {
     key: 'group',
+    section: 'content',
     label: 'Messages de groupe',
-    permissions: [{ key: 'content.group', label: 'Diffuser un contenu sur plusieurs entités' }],
+    permissions: [{ key: 'content.group', label: 'Diffuser un contenu sur plusieurs entités', hint: 'Envoyer une même annonce ou vidéo dans plusieurs entités à la fois.' }],
   },
   {
     key: 'inspiration',
+    section: 'content',
     label: 'Proverbes et idée du jour',
-    permissions: [{ key: 'inspiration.manage', label: 'Gérer les proverbes, les idées du jour et leur enchaînement' }],
+    permissions: [{ key: 'inspiration.manage', label: 'Gérer les proverbes, les idées du jour et leur enchaînement', hint: 'Ajouter, importer, activer les proverbes et idées du jour, et régler leur fréquence.' }],
   },
   {
     key: 'employeeOfMonth',
+    section: 'content',
     label: 'Employé du mois',
     permissions: [
-      { key: 'employeeOfMonth.propose', label: 'Proposer un employé (avec motif)' },
-      { key: 'employeeOfMonth.decide', label: 'Voir toutes les propositions et choisir les lauréats' },
-    ],
-  },
-  {
-    key: 'alerts',
-    label: 'Alerte urgente',
-    permissions: [
-      { key: 'alerts.trigger', label: 'Déclencher (soumis à validation)' },
-      { key: 'alerts.approve', label: 'Valider / refuser, déclencher sans validation' },
-      { key: 'alerts.clear', label: 'Retirer' },
+      { key: 'employeeOfMonth.propose', label: 'Proposer un employé (avec motif)', hint: 'Proposer un collaborateur ; la personne ne voit que ses propres propositions.' },
+      { key: 'employeeOfMonth.decide', label: 'Voir toutes les propositions et choisir les lauréats', hint: 'Choisir les lauréats, qui sont alors affichés sur les écrans.' },
     ],
   },
   {
     key: 'screens',
+    section: 'devices',
     label: 'Écrans',
     permissions: [
-      { key: 'screens.view', label: 'Voir la supervision' },
-      { key: 'screens.manage', label: 'Associer, modifier, retirer' },
+      { key: 'screens.view', label: 'Voir la supervision', hint: 'Voir les écrans, s’ils sont en ligne ou hors ligne, et l’historique des coupures.' },
+      { key: 'screens.manage', label: 'Associer, modifier, retirer', hint: 'Associer un nouvel écran avec son code, le renommer, changer sa zone, le retirer.' },
+      { key: 'screens.contents', label: 'Retirer / remettre un contenu sur un écran précis', hint: 'Dans « Contenus » d’un écran : enlever une annonce ou une vidéo de cet écran seulement.' },
+      { key: 'screens.networks', label: 'Gérer les adresses IP autorisées', hint: 'Choisir depuis quels réseaux les écrans peuvent se connecter (toutes les entités).' },
     ],
   },
-  { key: 'zones', label: 'Zones', permissions: [{ key: 'zones.manage', label: 'Créer, modifier, supprimer' }] },
-  { key: 'schedules', label: 'Mise en veille', permissions: [{ key: 'schedules.manage', label: 'Gérer les plannings' }] },
+  { key: 'zones', section: 'devices', label: 'Zones', permissions: [{ key: 'zones.manage', label: 'Créer, modifier, supprimer', hint: 'Gérer les areas, les zones et les emplacements exacts de l’entité.' }] },
+  { key: 'schedules', section: 'devices', label: 'Mise en veille', permissions: [{ key: 'schedules.manage', label: 'Gérer les plannings', hint: 'Créer les plannings qui éteignent les écrans (écran noir) la nuit ou hors heures de travail.' }] },
+  {
+    key: 'alerts',
+    section: 'safety',
+    label: 'Alerte urgente',
+    permissions: [
+      { key: 'alerts.trigger', label: 'Déclencher (soumis à validation)', hint: 'Préparer une alerte ; elle s’affiche après validation.' },
+      { key: 'alerts.approve', label: 'Valider / refuser, déclencher sans validation', hint: 'Afficher immédiatement une alerte sur les écrans, ou valider celle d’un autre.' },
+      { key: 'alerts.clear', label: 'Retirer', hint: 'Retirer l’alerte en cours pour revenir à l’affichage normal.' },
+    ],
+  },
   {
     key: 'safety',
+    section: 'safety',
     label: 'Jours sans accident',
     permissions: [
-      { key: 'safety.view', label: 'Voir' },
-      { key: 'safety.manage', label: 'Modifier, déclarer un accident' },
+      { key: 'safety.view', label: 'Voir', hint: 'Consulter les compteurs de jours sans accident.' },
+      { key: 'safety.manage', label: 'Modifier, déclarer un accident', hint: 'Créer et modifier les compteurs, remettre un compteur à zéro.' },
     ],
   },
-  { key: 'audit', label: 'Historique', permissions: [{ key: 'audit.view', label: 'Consulter' }] },
-  { key: 'users', label: 'Utilisateurs', permissions: [{ key: 'users.manage', label: 'Gérer les comptes et leurs rôles' }] },
-  { key: 'roles', label: 'Rôles', permissions: [{ key: 'roles.manage', label: 'Créer et modifier les rôles' }] },
-  { key: 'organizations', label: 'Entités', permissions: [{ key: 'organizations.manage', label: 'Créer et modifier les entités' }] },
+  { key: 'audit', section: 'admin', label: 'Historique', permissions: [{ key: 'audit.view', label: 'Consulter', hint: 'Voir qui a fait quoi et quand.' }] },
+  { key: 'users', section: 'admin', label: 'Utilisateurs', permissions: [{ key: 'users.manage', label: 'Gérer les comptes et leurs rôles', hint: 'Créer les comptes, leur attribuer des rôles, les désactiver.' }] },
+  { key: 'roles', section: 'admin', label: 'Rôles', permissions: [{ key: 'roles.manage', label: 'Créer et modifier les rôles', hint: 'Modifier cette page. On ne peut donner que des privilèges que l’on possède soi-même.' }] },
+  { key: 'organizations', section: 'admin', label: 'Entités', permissions: [{ key: 'organizations.manage', label: 'Créer et modifier les entités', hint: 'Créer, renommer ou supprimer les entités (pays, sites).' }] },
 ] as const;
 
 export type Permission = (typeof PERMISSION_GROUPS)[number]['permissions'][number]['key'];
@@ -101,7 +130,58 @@ export const ALL_PERMISSIONS: Permission[] = PERMISSION_GROUPS.flatMap((g) => g.
 export const isPermission = (p: string): p is Permission => (ALL_PERMISSIONS as string[]).includes(p);
 
 /** Privilèges qui n'ont de sens que pour un rôle utilisable dans toutes les entités. */
-export const GLOBAL_ONLY_PERMISSIONS: Permission[] = ['organizations.manage', 'content.group'];
+export const GLOBAL_ONLY_PERMISSIONS: Permission[] = ['organizations.manage', 'content.group', 'screens.networks'];
+
+/**
+ * Dépendances : un privilège n'est utile qu'avec ceux qu'il demande (ex. « Modifier »
+ * sans « Voir » n'a pas de sens). L'écran des rôles coche automatiquement les
+ * privilèges demandés, et décoche ceux qui en dépendent.
+ */
+export const PERMISSION_REQUIRES: Partial<Record<Permission, Permission[]>> = {
+  'announcements.edit': ['announcements.view'],
+  'announcements.delete': ['announcements.view'],
+  'announcements.approve': ['announcements.view'],
+  'announcements.publish': ['announcements.view'],
+  'suggestions.use': ['announcements.view'],
+  'suggestions.configure': ['suggestions.use'],
+  'videos.edit': ['videos.view'],
+  'videos.delete': ['videos.view'],
+  'videos.approve': ['videos.view'],
+  'videos.publish': ['videos.view'],
+  'ticker.manage': ['ticker.view'],
+  'ticker.toggleAll': ['ticker.manage'],
+  'screens.manage': ['screens.view'],
+  'screens.contents': ['screens.view'],
+  'screens.networks': ['screens.manage'],
+  'safety.manage': ['safety.view'],
+};
+
+/** Ajoute les privilèges demandés (récursivement). */
+export function withRequirements(perms: Iterable<string>): Permission[] {
+  const out = new Set<Permission>();
+  const add = (p: Permission) => {
+    if (out.has(p)) return;
+    out.add(p);
+    for (const r of PERMISSION_REQUIRES[p] ?? []) add(r);
+  };
+  for (const p of perms) if (isPermission(p)) add(p);
+  return [...out];
+}
+
+/** Privilèges qui dépendent (directement ou non) de « perm ». */
+export function dependentsOf(perm: Permission): Permission[] {
+  const out = new Set<Permission>();
+  const walk = (p: Permission) => {
+    for (const [k, reqs] of Object.entries(PERMISSION_REQUIRES) as [Permission, Permission[]][]) {
+      if (reqs.includes(p) && !out.has(k)) {
+        out.add(k);
+        walk(k);
+      }
+    }
+  };
+  walk(perm);
+  return [...out];
+}
 
 // ---------------------------------------------------------------------
 // Rôles système (créés automatiquement ; privilèges modifiables sauf Super Admin)
@@ -132,8 +212,8 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
       ...VIEW,
       'announcements.edit', 'announcements.delete', 'announcements.approve', 'announcements.publish',
       'videos.edit', 'videos.delete', 'videos.approve', 'videos.publish',
-      'ticker.manage', 'alerts.trigger', 'alerts.approve', 'alerts.clear', 'safety.manage', 'audit.view',
-      'inspiration.manage', 'employeeOfMonth.decide',
+      'ticker.manage', 'ticker.toggleAll', 'alerts.trigger', 'alerts.approve', 'alerts.clear', 'safety.manage', 'audit.view',
+      'inspiration.manage', 'employeeOfMonth.decide', 'suggestions.use', 'suggestions.configure', 'screens.contents',
     ],
   },
   EDITOR: {
@@ -143,7 +223,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, { name: string; label: string; 
     permissions: [
       ...VIEW,
       'announcements.edit', 'announcements.delete', 'videos.edit', 'videos.delete', 'ticker.manage', 'alerts.trigger', 'alerts.clear',
-      'inspiration.manage',
+      'inspiration.manage', 'suggestions.use',
     ],
   },
   VIEWER: {

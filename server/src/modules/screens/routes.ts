@@ -5,6 +5,8 @@
  *  POST   /api/screens/pair     appairage : code affiché par l'écran + nom, zone, emplacement exact (screens.manage)
  *  PUT    /api/screens/:id      modification (screens.manage)
  *  DELETE /api/screens/:id      retrait : l'écran perd son accès et affiche un nouveau code (screens.manage)
+ *  GET    /api/screens/:id/contents             annonces et vidéos qui visent cet écran, et celles qui en sont retirées
+ *  POST   /api/screens/:id/contents/exclusions  retirer de cet écran (ou y remettre) des contenus, sans changer leur ciblage
  *
  *  GET    /api/zones            zones de l'entité (tous les utilisateurs de l'entité : utile pour le ciblage)
  *  POST   /api/zones            création dans une area (zones.manage sur toute l'entité)
@@ -21,18 +23,23 @@ import {
   OUTAGE_HISTORY_DAYS,
   pairScreenSchema,
   PLAYER_EVENTS,
+  screenContentExclusionSchema,
   screenUpdateSchema,
   zoneSchema,
+  type BulkEnabledResult,
+  type ScreenContentDto,
   type ScreenDto,
   type ScreenOutageDto,
   type ZoneDto,
 } from '@baladna/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { prisma } from '../../db';
-import { disconnectScreen, isScreenConnected, isScreenSleeping, notifyPlayers, notifyScreen } from '../../realtime';
+import { disconnectScreen, isScreenConnected, isScreenLogo, isScreenSleeping, notifyPlayers, notifyScreen } from '../../realtime';
 import { forbidden, requireOrg, requirePermission } from '../access/access';
 import { audit } from '../audit/audit';
 import { requireAuth } from '../auth/session';
+import { contentInclude, toContentDto } from '../contents/mapper';
+import { placeOfScreen, targeting } from '../player/snapshot';
 
 const screenInclude = {
   zone: { select: { id: true, name: true, area: { select: { id: true, name: true } } } },
@@ -54,6 +61,7 @@ function toScreenDto(s: ScreenRow): ScreenDto {
     sleepSchedule: s.sleepSchedule,
     online: isScreenConnected(s.id) && recentlySeen,
     sleeping: isScreenSleeping(s.id),
+    logoMode: isScreenLogo(s.id),
     lastSeenAt: s.lastSeenAt?.toISOString() ?? null,
     ipAddress: s.ipAddress,
     appVersion: s.appVersion,
@@ -151,6 +159,85 @@ screensRouter.get('/outages', requirePermission('screens.view', 'screens.manage'
       durationSec: Math.max(0, Math.round(((o.endedAt?.getTime() ?? now) - o.startedAt.getTime()) / 1000)),
     }));
   res.json(body);
+});
+
+// ---------------------------------------------------------------------------
+// Contenus d'un écran : ce qui le vise, et les exceptions (retiré de cet écran seulement)
+// ---------------------------------------------------------------------------
+
+/** Écran de l'entité visible par l'utilisateur (sinon réponse envoyée, null). */
+async function loadVisible(req: Request, res: Response) {
+  const screen = await prisma.screen.findFirst({ where: { id: String(req.params.id), organizationId: req.orgId!, status: { not: 'PENDING' } } });
+  const seen = screen && (['screens.view', 'screens.manage', 'screens.contents'] as const).some((p) => req.access!.coversScreen(p, req.orgId!, screen));
+  if (!screen || !seen) {
+    res.status(404).json({ error: 'Écran introuvable' });
+    return null;
+  }
+  return screen;
+}
+
+/** Annonces et vidéos qui visent cet écran (non terminées), quel que soit leur statut. */
+async function contentsTargeting(orgId: string, screen: { zoneId: string | null; locationId: string | null }) {
+  const now = new Date();
+  return prisma.content.findMany({
+    where: {
+      status: { not: 'ARCHIVED' },
+      AND: [{ OR: [{ endAt: null }, { endAt: { gte: now } }] }, targeting(orgId, await placeOfScreen(screen)) as Prisma.ContentWhereInput],
+    },
+    include: contentInclude,
+    orderBy: [{ priority: 'desc' }, { startAt: 'asc' }],
+  });
+}
+
+screensRouter.get('/:id/contents', requirePermission('screens.view', 'screens.manage', 'screens.contents'), async (req, res) => {
+  const screen = await loadVisible(req, res);
+  if (!screen) return;
+  const rows = await contentsTargeting(req.orgId!, screen);
+  const canToggleHere = canToggleOnScreen(req, screen);
+  const body: ScreenContentDto[] = rows.map((c) => ({
+    ...toContentDto(c, req.access!),
+    excludedHere: c.screenExclusions.some((e) => e.screenId === screen.id),
+    canToggleHere,
+  }));
+  res.json(body);
+});
+
+/** Retirer / remettre un contenu sur cet écran : privilège « screens.contents » sur le lieu de l'écran. */
+function canToggleOnScreen(req: Request, screen: { zoneId: string | null; locationId: string | null }) {
+  return req.access!.coversScreen('screens.contents', req.orgId!, screen);
+}
+
+screensRouter.post('/:id/contents/exclusions', requirePermission('screens.contents'), async (req, res) => {
+  const parsed = screenContentExclusionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Certains champs sont à corriger', fields: fieldErrors(parsed.error) });
+    return;
+  }
+  const screen = await loadVisible(req, res);
+  if (!screen) return;
+  const { contentIds, excluded } = parsed.data;
+  if (!canToggleOnScreen(req, screen)) return forbidden(res, 'Cet écran est hors du périmètre de votre privilège « Retirer / remettre un contenu »');
+  // Seulement les contenus qui visent vraiment cet écran.
+  const targetingHere = new Map((await contentsTargeting(req.orgId!, screen)).map((c) => [c.id, c]));
+  const allowed = contentIds.filter((id) => targetingHere.has(id));
+  if (allowed.length === 0) return forbidden(res, 'Aucun de ces contenus n’est diffusé sur cet écran');
+  if (excluded) {
+    for (const contentId of allowed) {
+      await prisma.screenContentExclusion.upsert({
+        where: { screenId_contentId: { screenId: screen.id, contentId } },
+        create: { screenId: screen.id, contentId, createdById: req.user!.id },
+        update: {},
+      });
+    }
+  } else {
+    await prisma.screenContentExclusion.deleteMany({ where: { screenId: screen.id, contentId: { in: allowed } } });
+  }
+  for (const contentId of allowed) {
+    await audit(req, excluded ? 'DEACTIVATE' : 'ACTIVATE', 'ScreenContent', contentId, { screen: screen.name, content: targetingHere.get(contentId)!.title });
+  }
+  notifyScreen(screen.id, PLAYER_EVENTS.contentChanged);
+  const result: BulkEnabledResult = { updated: allowed.length, skipped: contentIds.length - allowed.length };
+  res.json(result);
 });
 
 screensRouter.post('/pair', requirePermission('screens.manage'), async (req, res) => {

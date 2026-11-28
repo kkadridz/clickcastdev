@@ -2,6 +2,7 @@
  * Conversion des contenus de la base vers les formats envoyés par l'API
  * (back-office : ContentDto ; écrans : PlayerContent).
  */
+import { parseDetails } from '@baladna/shared';
 import type {
   Access,
   AnnouncementType,
@@ -26,6 +27,7 @@ export const contentInclude = {
   zones: { select: { zoneId: true } },
   locations: { select: { locationId: true } },
   organizations: { select: { organizationId: true } },
+  screenExclusions: { select: { screenId: true } },
 } satisfies Prisma.ContentInclude;
 
 export type ContentWithRelations = Prisma.ContentGetPayload<{ include: typeof contentInclude }>;
@@ -70,6 +72,7 @@ export function toPlayerContent(c: ContentWithPersons): PlayerContent {
       arrivalDate: iso(p.arrivalDate),
       message: p.message,
     })),
+    details: parseDetails(c.details),
   };
 }
 
@@ -113,6 +116,7 @@ export function toContentDto(c: ContentWithRelations, access: Access): ContentDt
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     enabled: c.enabled,
+    excludedScreenIds: c.screenExclusions.map((e) => e.screenId),
     can: contentRights(c, access),
   };
 }

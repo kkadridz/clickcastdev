@@ -60,7 +60,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     title: 'Contenus',
     items: [
       { to: '/annonces', label: 'Annonces', icon: Megaphone, perms: ['announcements.view'], badge: 'pendingAnnouncements' },
-      { to: '/suggestions', label: 'Suggestions', icon: Lightbulb, perms: ['announcements.edit', 'announcements.publish'], badge: 'suggestions' },
+      { to: '/suggestions', label: 'Suggestions', icon: Lightbulb, perms: ['suggestions.use'], badge: 'suggestions' },
       { to: '/bandeau', label: 'Bandeau défilant', icon: Newspaper, perms: ['ticker.view', 'ticker.manage'] },
       { to: '/videos', label: 'Vidéos', icon: Clapperboard, perms: ['videos.view'], badge: 'pendingVideos' },
       { to: '/proverbes-idees', label: 'Proverbes et idées', icon: Quote, perms: ['inspiration.manage'] },
@@ -157,7 +157,7 @@ export function Layout() {
   const { t } = useT();
   const { alerts } = useActiveAlerts();
   const stats = usePendingStats(
-    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('announcements.edit') || can('announcements.publish') || can('screens.view') || can('employeeOfMonth.decide'),
+    can('announcements.approve') || can('videos.approve') || can('alerts.approve') || can('suggestions.use') || can('screens.view') || can('employeeOfMonth.decide'),
   );
 
   const [collapsed, toggleCollapsed] = useCollapsed();

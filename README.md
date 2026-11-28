@@ -33,7 +33,7 @@ Au premier `npm run dev`, le fichier `.env` est créé automatiquement à partir
 ## Données de démonstration
 
 Au premier lancement, la base est remplie avec des exemples : deux entités (Baladna El Djazair,
-Baladna Qatar) et leurs zones, des annonces des 6 types (en français, arabe et anglais), un message
+Baladna Qatar) et leurs zones, des annonces de chacun des 19 types (en français, arabe et anglais), un message
 de groupe diffusé dans les deux entités, des messages pour le bandeau et 4 comptes :
 
 | Compte | Rôle | Mot de passe |
@@ -53,6 +53,34 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 
 - **Annonces** : création, modification, suppression ; dates de début/fin, durée à l'écran,
   priorité, langue, image et photos des personnes (compressées automatiquement).
+- **19 types d’annonce**, présentés par famille, chacun avec sa couleur, son icône, ses champs
+  et son modèle d’écran :
+  - *Annonces générales* : Bienvenue, Journée off / congé, Promotion, Annonce importante,
+    Félicitations, Événement ;
+  - *Sécurité et qualité* : Consigne de sécurité (équipements obligatoires, zone), Visite ou audit ;
+  - *Production et performance* : Record d’équipe, Nouveau produit ;
+  - *Vie au travail* : Menu de la cantine (du jour ou de la semaine), Formation, Offre d’emploi
+    interne, Rappel administratif (date limite), Compte à rebours (« Plus que X jours », recalculé
+    chaque jour par l’écran ; sans date de fin, il quitte les écrans le soir du jour J) ;
+  - *Moments humains* : Départ à la retraite (années de service), Condoléances (modèle sobre,
+    sans animation), Fêtes et occasions (vœux en grand et horaires spéciaux), Action solidaire.
+
+  Chaque nouveau type a sa propre mise en scène à l’écran : check-list « avant d’entrer, je
+  vérifie » (sécurité), badge visiteur (visite), couleurs de la **saveur** choisie avec
+  éclaboussure de lait (nouveau produit : nature, fraise, chocolat, mangue, vanille, fruits rouges,
+  banane, abricot), ardoise (menu), violet vif avec page de calendrier et ampoule qui s’allume
+  (formation), lettre officielle qui sort de son enveloppe (rappel), compte à rebours à chiffres
+  basculants, hommage bleu nuit et or avec couronne de laurier (retraite), lanternes ou feux
+  d’artifice (fêtes)… Les animations sont dans `web/src/slides/designs.css` ; les condoléances
+  n’en ont aucune.
+
+  Les champs propres aux nouveaux types sont rangés dans un seul champ JSON `details` de la table
+  `Content` (règles de validation : `announcementDetailsSchema` dans `shared/src/schemas.ts`,
+  modèles d’écran : `web/src/slides/moreSlides.tsx`).
+- **Filtres de la liste des annonces** : statut, type, langue, diffusion (à l'écran, programmées,
+  terminées, désactivées, non diffusées, retirées d'un écran), écran (annonces qui visent un écran
+  donné), auteur, et recherche dans le titre et le texte. Une pastille signale les annonces
+  « retirées de N écran(s) ».
 - **Aperçu en direct** de la diapositive pendant la saisie.
 - **Validation** : sans le privilège « publier sans validation », on soumet à validation ;
   un Publisher (ou tout rôle ayant « valider ») valide ou refuse avec un motif.
@@ -97,6 +125,9 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   lieux.
 - **Bandeau défilant** : ajout, modification, ordre (flèches), activation/désactivation,
   dates de validité, aperçu du bandeau. Diffusé immédiatement (sans validation).
+  Bouton **Désactiver le bandeau / Activer le bandeau** : retire complètement le bandeau de tous
+  les écrans de l'entité (la zone principale prend toute la hauteur), messages conservés. Réservé
+  à qui gère le bandeau de toute l'entité.
 - **Vidéos** : envoi de fichiers MP4 (MOV/WebM acceptés, 500 Mo max) avec barre de progression,
   compression automatique en arrière-plan (H.264, 1080p max), lecture sans son par défaut,
   dates de validité, même circuit de validation que les annonces.
@@ -106,10 +137,28 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 - **Écrans et zones** : appairage par code, nom, emplacement, zone ;
   supervision en direct (en ligne / hors ligne, dernier signal, résolution, adresse IP) ;
   retrait d'un écran ; création / renommage / suppression des zones ; prévisualisation.
-- **Supervision** (menu *Écrans*) : chiffres clés (écrans associés, en ligne, en veille, hors
-  ligne), disponibilité, répartition par zone et par emplacement, et détail de chaque écran
-  (zone, emplacement, hors ligne depuis…, dernier signal, adresse IP). Mise à jour en direct ;
-  la pastille du menu indique le nombre d'écrans hors ligne.
+- **Touche « logo seul »** : sur le clavier branché à l'écran (mini PC), la touche **L** remplace
+  tout l'affichage par le logo Baladna sur fond noir, avec un éclairage doux (le logo s’allume et s’atténue lentement) ; une
+  nouvelle pression sur **L** rétablit l'affichage. Le choix est gardé après un rechargement, une
+  alerte urgente reste prioritaire, et *Écrans et zones* signale les écrans concernés (« Logo seul
+  affiché »). La touche est définie par `LOGO_MODE_KEY` dans `shared/src/constants.ts`.
+- **Contenus d'un écran** (bouton *Contenus* sur chaque écran) : toutes les annonces et vidéos qui
+  visent cet écran, classées en « diffusés sur cet écran », « retirés de cet écran » et « pas encore
+  diffusables ». Un interrupteur (ou une sélection multiple) **retire un contenu de cet écran
+  seulement** ou l'y remet : le ciblage de l'annonce ne change pas et ses autres écrans continuent de
+  l'afficher. L'écran se met à jour tout de suite ; *Aperçu de cet écran* montre exactement ce qu'il
+  affiche. Chaque retrait est noté dans l'historique (table `ScreenContentExclusion`).
+- **Supervision** (menu *Écrans*) : un « centre de supervision » façon salle de contrôle.
+  - Bandeau sombre : anneau « % des écrans qui répondent », compteurs cliquables (en ligne, logo
+    seul, en veille, hors ligne), disponibilité moyenne sur 24 h, horloge et voyant « En direct ».
+  - Alerte rouge listant les écrans hors ligne (bouton « Voir uniquement ces écrans »).
+  - Recherche (nom, lieu, adresse IP), filtres par état et par area, vue Cartes ou Liste.
+  - Une carte par écran : état (couleur + icône + libellé), lieu, dernier signal, adresse IP,
+    résolution, version, et une **frise des 24 dernières heures** (coupures en rouge, % disponible).
+  - Bouton **« Mur d'écrans »** : la supervision passe en plein écran sombre, pour un écran de
+    contrôle (Échap pour sortir).
+  - Répartition par area / zone / emplacement. Mise à jour en direct (et toutes les 20 s) ;
+    la pastille du menu indique le nombre d'écrans hors ligne.
   **Historique des déconnexions** : chaque coupure d'un écran est enregistrée (date et heure de
   déconnexion = dernier signal reçu, date et heure de reconnexion, durée), avec filtre par période
   (24 h, 7 jours, 30 jours) et par écran, et export Excel / CSV. Le serveur vérifie les écrans
@@ -144,12 +193,12 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
   concerne (emplacement, puis zone, puis area, sinon le compteur général), calculé chaque jour même
   hors ligne. Bouton « Déclarer un accident », record, correction manuelle. Un utilisateur limité
   à certains lieux ne gère que les compteurs de ses lieux (le compteur général reste en lecture).
-- **Activer / désactiver l'affichage** (annonces, proverbes, idées du jour, lauréats « employé
-  du mois », compteurs « jours sans accident ») : un bouton marche / arrêt par élément, ou des
+- **Activer / désactiver l'affichage** (annonces, vidéos, bandeau défilant, proverbes, idées du
+  jour, lauréats « employé du mois », compteurs « jours sans accident ») : un bouton marche / arrêt par élément, ou des
   cases à cocher avec « Tout sélectionner » pour en activer ou désactiver plusieurs en une fois.
   Un élément désactivé est retiré des écrans sans être supprimé : une annonce garde sa validation,
   un lauréat reste désigné ; un compteur de lieu désactivé laisse ses écrans afficher le compteur
-  du lieu au-dessus. Réservé à qui peut valider / publier (annonces), décider (employé du mois) ou
+  du lieu au-dessus. Réservé à qui peut valider / publier (annonces, vidéos), décider (employé du mois) ou
   gérer les éléments concernés, dans son périmètre.
 - **Mise en veille planifiée** : plannings hebdomadaires (plages pouvant passer
   minuit), affectés à une zone ou à un écran ; écran noir hors des plages ; une alerte urgente
@@ -184,6 +233,25 @@ Adresse : http://localhost:5173/admin/ (connexion avec un compte ci-dessus).
 
 Les privilèges des rôles système (sauf Super Admin) sont modifiables, et on peut créer ses propres
 rôles (bouton « Dupliquer » pour partir d'un rôle existant).
+
+La page *Rôles et privilèges* a trois vues :
+- **Rôles** : une carte par rôle, avec une jauge du nombre de privilèges accordés ;
+- **Tableau des privilèges** : tous les privilèges (en lignes, classés par section) × tous les
+  rôles (en colonnes). On coche / décoche directement les cases ; les cases modifiées sont
+  surlignées et tout s'enregistre d'un clic (« Enregistrer les modifications ») ;
+- **Droits par personne** (avec le privilège *Utilisateurs*) : pour un compte, la liste exacte de ce
+  qu'il peut faire dans l'entité, et le rôle (avec sa portée) qui donne chaque droit.
+
+Chaque privilège a une courte explication, une recherche permet de le retrouver, et les
+**dépendances** sont gérées automatiquement : cocher « Gérer le bandeau » coche aussi « Voir le
+bandeau » ; décocher « Voir » décoche ce qui en dépend.
+
+Privilèges dédiés aux fonctions récentes (chacun réglable séparément) :
+`suggestions.use` / `suggestions.configure` (suggestions et calendrier en ligne),
+`ticker.toggleAll` (interrupteur général du bandeau), `screens.contents` (retirer / remettre un
+contenu sur un écran précis), `screens.networks` (adresses IP autorisées, multi-entité). La
+migration `20261208090000_privileges_detailles` les a donnés aux rôles qui avaient déjà le droit
+correspondant : personne n'a perdu ni gagné de droit lors de la mise à jour.
 - **Multilingue** : interface en français, arabe (de droite à gauche) et anglais, au choix de
   chaque utilisateur. **Anglais par défaut** ; la langue choisie (sélecteur en haut de page ou
   « Mon compte ») est enregistrée dans le compte et retrouvée sur tous les postes. Les contenus affichés sur les écrans ont

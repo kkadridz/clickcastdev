@@ -77,7 +77,7 @@ rolesRouter.get('/', async (req, res) => {
     orderBy: [{ key: 'asc' }, { name: 'asc' }],
   });
   // Rôles système d'abord, dans l'ordre logique ; puis les rôles personnalisés.
-  const order = ['SUPER_ADMIN', 'ADMIN', 'PUBLISHER', 'EDITOR', 'DEVICE_MANAGER', 'VIEWER'];
+  const order = ['SUPER_ADMIN', 'ADMIN', 'PUBLISHER', 'EDITOR', 'DEVICE_MANAGER', 'MANAGER', 'DIRECTION', 'VIEWER'];
   roles.sort((a, b) => (a.key ? order.indexOf(a.key) : 99) - (b.key ? order.indexOf(b.key) : 99) || a.name.localeCompare(b.name));
   res.json(roles.map(toDto));
 });

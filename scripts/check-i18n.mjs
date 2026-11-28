@@ -57,7 +57,7 @@ addLabelObjects(readFileSync(join(root, 'shared/src/occasions.ts'), 'utf8'));
 add(/label: '([^']+)'/g, constants);
 add(/'([A-ZÉÈÀ«][^']*)'/g, readFileSync(join(root, 'shared/src/schemas.ts'), 'utf8'));
 // Privilèges et rôles système (libellés, descriptions, noms internationaux)
-add(/\b(?:label|description|name): '([^']+)'/g, readFileSync(join(root, 'shared/src/permissions.ts'), 'utf8'));
+add(/\b(?:label|description|name|hint): '([^']+)'/g, readFileSync(join(root, 'shared/src/permissions.ts'), 'utf8'));
 
 // Serveur
 for (const f of files(join(root, 'server/src'), ['.ts'])) {

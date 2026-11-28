@@ -1,6 +1,6 @@
 /**
  * Champs d'une personne citée dans une annonce (nouvel arrivant, promotion,
- * félicitations). Les champs affichés dépendent du type d'annonce.
+ * félicitations, retraite, condoléances). Les champs affichés dépendent du type d'annonce.
  */
 import { Trash2 } from 'lucide-react';
 import type { AnnouncementType } from '@baladna/shared';
@@ -56,7 +56,7 @@ export function PersonFields({
             <input type="date" value={person.arrivalDate} onChange={(e) => onChange({ arrivalDate: e.target.value })} className={inputClass(!!err('arrivalDate'))} />
           </Field>
         )}
-        {type !== 'CONGRATS' && !compact && text('message', t('Petit message'), { placeholder: t('Ex. Ravie de rejoindre l’équipe !'), hint: t('160 caractères maximum') })}
+        {(type === 'NEW_JOINER' || type === 'PROMOTION') && !compact && text('message', t('Petit message'), { placeholder: t('Ex. Ravie de rejoindre l’équipe !'), hint: t('160 caractères maximum') })}
       </div>
     </div>
   );

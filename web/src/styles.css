@@ -71,3 +71,15 @@
 .rise      { animation: rise 800ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .pulse-ring { animation: pulse-ring 2.4s ease-out infinite; }
 .float     { animation: float 6s ease-in-out infinite; }
+/* Modèle sobre (condoléances) : aucun mouvement. */
+.calm .rise, .calm .float, .calm .pulse-ring { animation: none; }
+
+/* ------------------------------------------------------------------ */
+/* Lecteur : « logo seul » (touche L du clavier de l'écran)             */
+/* ------------------------------------------------------------------ */
+/* Fond noir et logo qui s’allume / s’atténue lentement (éclairage doux). */
+.logo-glow { animation: logo-glow 6s ease-in-out infinite; }
+@keyframes logo-glow {
+  0%, 100% { opacity: 0.7; filter: drop-shadow(0 0 0 rgb(242 198 145 / 0)); }
+  50%      { opacity: 1;   filter: drop-shadow(0 0 40px rgb(242 198 145 / 0.35)); }
+}

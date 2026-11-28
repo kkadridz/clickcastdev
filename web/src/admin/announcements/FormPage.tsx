@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Eye, Lightbulb, Plus } from 'lucide-react';
 import {
+  ANNOUNCEMENT_GROUPS,
   ANNOUNCEMENT_TEMPLATES,
-  ANNOUNCEMENT_TYPES,
   announcementInputSchema,
   CONGRATS_CATEGORIES,
   CONGRATS_CATEGORY_LABELS,
@@ -41,8 +41,9 @@ import { useOrg } from '../org';
 import { TargetField } from '../ZoneTargetField';
 import { BroadcastBadge, StatusBadge } from './badges';
 import type { SuggestionPrefill } from '../suggestions/prefill';
-import { adaptPersonsToType, emptyForm, fromDto, newPerson, toInput, toPreview, type FormState, type PersonForm } from './formState';
+import { NO_IMAGE_TYPES, adaptDetailsToType, adaptPersonsToType, emptyForm, fromDto, newPerson, toInput, toPreview, type FormState, type PersonForm } from './formState';
 import { PersonFields } from './PersonFields';
+import { DetailFields } from './DetailFields';
 
 const TYPE_HINTS: Record<AnnouncementType, string> = {
   NEW_JOINER: 'Présenter un ou plusieurs nouveaux collaborateurs',
@@ -51,7 +52,42 @@ const TYPE_HINTS: Record<AnnouncementType, string> = {
   IMPORTANT: 'Consigne, rappel ou information importante',
   CONGRATS: 'Naissance, mariage, réussite, ancienneté…',
   EVENT: 'Événement avec date, heure et lieu',
+  SAFETY: 'Équipements obligatoires en pictogrammes, zone concernée',
+  VISIT: 'Visite client, audit ou délégation : date, visiteurs, consignes',
+  TEAM_RECORD: 'Saluer la performance d’une équipe ou d’une ligne',
+  NEW_PRODUCT: 'Photo, nom et date de lancement d’un produit',
+  CANTEEN_MENU: 'Menu du jour ou de la semaine',
+  TRAINING: 'Session de formation : date, salle, formateur, public',
+  JOB_OFFER: 'Poste ouvert en interne, date limite, contact',
+  ADMIN_REMINDER: 'Paie, documents à rendre, visite médicale… avec date limite',
+  COUNTDOWN: '« Plus que X jours avant… », mis à jour chaque jour',
+  RETIREMENT: 'Dire au revoir et merci à un collègue',
+  CONDOLENCES: 'Message sobre, sans animation',
+  OCCASION: 'Ramadan, Aïd, Yennayer, 1er Novembre… vœux et horaires',
+  SOLIDARITY: 'Don du sang, collecte, journée verte',
 };
+
+/** Libellé du champ « Texte » quand il a un sens particulier pour le type. */
+const BODY_LABELS: Partial<Record<AnnouncementType, string>> = {
+  SAFETY: 'Consigne',
+  VISIT: 'Consignes de préparation',
+  JOB_OFFER: 'Missions et profil recherché',
+  OCCASION: 'Vœux',
+  CONDOLENCES: 'Message',
+  RETIREMENT: 'Mot de remerciement',
+};
+
+/** Indication sous le champ « Image » quand l'image a un rôle particulier. */
+const IMAGE_HINTS: Partial<Record<AnnouncementType, string>> = {
+  TEAM_RECORD: 'Photo de l’équipe, affichée à côté du texte',
+  NEW_PRODUCT: 'Photo du produit (de préférence sur fond transparent, PNG), posée sur un socle',
+  CANTEEN_MENU: 'Photo d’un plat, affichée en rond sur l’ardoise',
+  VISIT: 'Logo du client ou de l’organisme, affiché sur le badge visiteur',
+  JOB_OFFER: 'Photo d’ambiance, en fond du volet « Nous recrutons »',
+};
+
+/** Types dont le contenu est dense : un peu plus de temps à l'écran par défaut. */
+const LONGER_TYPES: readonly AnnouncementType[] = ['CANTEEN_MENU', 'TRAINING', 'JOB_OFFER'];
 
 export function FormPage() {
   const { id } = useParams();
@@ -87,7 +123,12 @@ export function FormPage() {
   const set = (patch: Partial<FormState>) => setForm((f) => (f ? { ...f, ...patch } : f));
   const setPerson = (key: string, patch: Partial<PersonForm>) => set({ persons: form.persons.map((p) => (p.key === key ? { ...p, ...patch } : p)) });
   const chooseType = (type: AnnouncementType) => {
-    set({ type, persons: adaptPersonsToType(form.persons, type) });
+    set({
+      type,
+      persons: adaptPersonsToType(form.persons, type),
+      details: adaptDetailsToType(form.details, type),
+      durationSec: LONGER_TYPES.includes(type) && form.durationSec === '10' ? '15' : form.durationSec,
+    });
     // Les erreurs affichées concernaient l'ancien type : on repart de zéro.
     setErrors({});
     setMessage(null);
@@ -160,26 +201,31 @@ export function FormPage() {
           <h1 className="text-2xl font-bold">{t('Nouvelle annonce')}</h1>
           <p className="text-sm text-slate-500">{t('Choisissez le type d’annonce : chacun a son propre modèle visuel.')}</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {ANNOUNCEMENT_TYPES.map((type) => {
-            const tpl = ANNOUNCEMENT_TEMPLATES[type];
-            const Icon = TYPE_ICONS[type];
-            return (
-              <button
-                key={type}
-                type="button"
-                onClick={() => chooseType(type)}
-                className="group rounded-xl border border-slate-200 bg-white p-5 text-start shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <span className="flex size-12 items-center justify-center rounded-xl text-white" style={{ background: tpl.color }}>
-                  <Icon className="size-6" />
-                </span>
-                <span className="mt-4 block font-semibold text-slate-800">{t(tpl.label)}</span>
-                <span className="mt-1 block text-sm text-slate-500">{t(TYPE_HINTS[type])}</span>
-              </button>
-            );
-          })}
-        </div>
+        {ANNOUNCEMENT_GROUPS.map((group) => (
+          <section key={group.label} className="space-y-3">
+            <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">{t(group.label)}</h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {group.types.map((type) => {
+                const tpl = ANNOUNCEMENT_TEMPLATES[type];
+                const Icon = TYPE_ICONS[type];
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => chooseType(type)}
+                    className="group rounded-xl border border-slate-200 bg-white p-5 text-start shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    <span className="flex size-12 items-center justify-center rounded-xl text-white" style={{ background: tpl.color }}>
+                      <Icon className="size-6" />
+                    </span>
+                    <span className="mt-4 block font-semibold text-slate-800">{t(tpl.label)}</span>
+                    <span className="mt-1 block text-sm text-slate-500">{t(TYPE_HINTS[type])}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </div>
     );
   }
@@ -215,10 +261,14 @@ export function FormPage() {
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-xs focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"
           aria-label={t('Type d’annonce')}
         >
-          {ANNOUNCEMENT_TYPES.map((ty) => (
-            <option key={ty} value={ty}>
-              {t(ANNOUNCEMENT_TEMPLATES[ty].label)}
-            </option>
+          {ANNOUNCEMENT_GROUPS.map((group) => (
+            <optgroup key={group.label} label={t(group.label)}>
+              {group.types.map((ty) => (
+                <option key={ty} value={ty}>
+                  {t(ANNOUNCEMENT_TEMPLATES[ty].label)}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </div>
@@ -264,12 +314,12 @@ export function FormPage() {
                   <textarea dir="auto" rows={12} value={form.body} onChange={(e) => set({ body: e.target.value })} className={inputClass(!!err('body'))} />
                 </Field>
               ) : (
-                <Field label={t('Texte')} error={err('body')} hint={`${form.body.length}/${BODY_MAX} – ${t('environ 4 lignes visibles à l’écran')}`}>
+                <Field label={t(BODY_LABELS[type] ?? 'Texte')} error={err('body')} hint={`${form.body.length}/${BODY_MAX} – ${t('environ 4 lignes visibles à l’écran')}`}>
                   <textarea dir="auto" rows={4} value={form.body} onChange={(e) => set({ body: e.target.value })} className={inputClass(!!err('body'))} />
                 </Field>
               )}
-              {!profile && (
-                <Field label={t('Image (facultative)')} hint={t('Affichée à côté du texte de l’annonce')}>
+              {!profile && !NO_IMAGE_TYPES.includes(type) && (
+                <Field label={t('Image (facultative)')} hint={t(IMAGE_HINTS[type] ?? 'Affichée à côté du texte de l’annonce')}>
                   <ImageUpload variant="image" value={form.imageId} onChange={(imageId) => set({ imageId })} />
                 </Field>
               )}
@@ -387,6 +437,26 @@ function TypeSpecificFields({
         : persons(`${t('Nouveaux collaborateurs')} (${form.persons.length}/${MAX_PERSONS})`, { multiple: true });
     case 'PROMOTION':
       return persons(t('Personne promue'), {});
+    case 'RETIREMENT':
+      return (
+        <>
+          {persons(t('Collègue qui part à la retraite'), {})}
+          <Card title={t('Carrière')}>
+            <Field label={t('Années de service')} error={err('details.years')} hint={t('Facultatif : affiché « 32 ans de service »')}>
+              <input
+                type="number"
+                min={0}
+                max={70}
+                value={form.details.years}
+                onChange={(e) => set({ details: { ...form.details, years: e.target.value } })}
+                className={cn(inputClass(!!err('details.years')), 'sm:w-40')}
+              />
+            </Field>
+          </Card>
+        </>
+      );
+    case 'CONDOLENCES':
+      return persons(t('Personne concernée (facultatif)'), { optional: true });
     case 'CONGRATS':
       return (
         <>
@@ -432,7 +502,7 @@ function TypeSpecificFields({
         </Card>
       );
     default:
-      return null;
+      return <DetailFields form={form} set={set} errors={errors} />;
   }
 }
 

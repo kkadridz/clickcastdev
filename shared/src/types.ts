@@ -13,6 +13,7 @@ import type {
   WelcomeLayout,
 } from './constants';
 import type { CountryCode } from './occasions';
+import type { AnnouncementDetails } from './schemas';
 import type { GrantDto, PlaceSet, TargetMode } from './permissions';
 import type { SleepRuleDto } from './time';
 
@@ -71,7 +72,17 @@ export interface ContentDto extends Omit<PlayerContent, 'persons'>, TargetDto {
   /** Actions permises à l'utilisateur connecté (calculées par le serveur). */
   /** Affichage activé (false = retiré des écrans sans être supprimé). */
   enabled: boolean;
+  /** Écrans dont ce contenu a été retiré (exception au ciblage, réglée depuis « Écrans et zones »). */
+  excludedScreenIds: string[];
   can: { edit: boolean; delete: boolean; approve: boolean; publish: boolean; toggle: boolean };
+}
+
+/** Contenu qui vise un écran donné, avec son état sur cet écran. */
+export interface ScreenContentDto extends ContentDto {
+  /** Retiré de cet écran seulement (il reste diffusé sur ses autres écrans). */
+  excludedHere: boolean;
+  /** L'utilisateur peut retirer / remettre ce contenu sur cet écran (privilège « screens.contents »). */
+  canToggleHere: boolean;
 }
 
 /** Média envoyé. */
@@ -159,6 +170,8 @@ export interface PlayerContent {
   /** Modèle de « Bienvenue » (null pour les autres types). */
   layout: WelcomeLayout | null;
   persons: PlayerPerson[];
+  /** Champs propres aux autres types (menu, chiffres clés, EPI…). */
+  details: AnnouncementDetails;
 }
 
 /** Message du bandeau défilant. */
@@ -192,6 +205,8 @@ export interface PlayerSnapshot {
   generatedAt: string;
   contents: PlayerContent[];
   ticker: PlayerTickerMessage[];
+  /** Bandeau défilant affiché (false = retiré complètement de l'écran). Absent = affiché. */
+  tickerEnabled?: boolean;
   /** Alerte urgente en cours (null si aucune). */
   alert: PlayerAlert | null;
   /** Compteur sécurité (null si masqué). */
@@ -280,6 +295,8 @@ export interface HeartbeatPayload {
   resolution: string;
   /** Écran en veille (planning) au moment du signal. */
   sleeping: boolean;
+  /** Logo seul affiché (touche du clavier de l'écran, cf. LOGO_MODE_KEY). */
+  logoMode?: boolean;
 }
 
 /** Événements temps réel envoyés au back-office (espace Socket.IO /admin). */
@@ -329,6 +346,13 @@ export interface ZoneDto {
   sleepSchedule: { id: string; name: string } | null;
 }
 
+/** Bandeau défilant de l'entité : activé ou retiré complètement des écrans. */
+export interface TickerSettingsDto {
+  enabled: boolean;
+  /** L'utilisateur peut changer ce réglage (gestion du bandeau sur toute l'entité). */
+  canManage: boolean;
+}
+
 /** Résultat d'une activation / désactivation groupée. */
 export interface BulkEnabledResult {
   /** Éléments modifiés */
@@ -365,6 +389,8 @@ export interface ScreenDto {
   sleepSchedule: { id: string; name: string } | null;
   /** En veille selon son planning (dernier signal reçu). */
   sleeping: boolean;
+  /** Logo seul affiché sur l'écran (touche du clavier, cf. LOGO_MODE_KEY). */
+  logoMode: boolean;
   /** En ligne : connecté en temps réel et signal de vie reçu depuis moins de 2 minutes. */
   online: boolean;
   lastSeenAt: string | null;

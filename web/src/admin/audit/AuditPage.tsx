@@ -56,6 +56,8 @@ const ENTITY_LABELS: Record<string, string> = {
   DailyIdea: 'Idée du jour',
   InspirationSettings: 'Proverbes et idées (réglages)',
   EmployeeNomination: 'Employé du mois',
+  TickerSettings: 'Bandeau défilant (complet)',
+  ScreenContent: 'Contenu sur un écran précis',
 };
 
 const ACTION_COLORS: Record<string, string> = {

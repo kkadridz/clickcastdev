@@ -5,6 +5,12 @@
  * texte. Ces listes font foi et seront utilisées par les validations Zod.
  */
 
+/**
+ * Touche du clavier branché sur l'écran (mini PC) : affiche uniquement le logo Baladna
+ * avec un effet d'éclairage ; une nouvelle pression rétablit l'affichage normal.
+ */
+export const LOGO_MODE_KEY = 'L';
+
 /** Langues d'affichage. L'arabe s'affiche de droite à gauche. */
 export const LANGUAGES = ['fr', 'ar', 'en'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -22,6 +28,23 @@ export const ANNOUNCEMENT_TYPES = [
   'IMPORTANT',
   'CONGRATS',
   'EVENT',
+  // Sécurité et qualité
+  'SAFETY',
+  'VISIT',
+  // Production et performance
+  'TEAM_RECORD',
+  'NEW_PRODUCT',
+  // Vie au travail
+  'CANTEEN_MENU',
+  'TRAINING',
+  'JOB_OFFER',
+  'ADMIN_REMINDER',
+  'COUNTDOWN',
+  // Moments humains
+  'RETIREMENT',
+  'CONDOLENCES',
+  'OCCASION',
+  'SOLIDARITY',
 ] as const;
 export type AnnouncementType = (typeof ANNOUNCEMENT_TYPES)[number];
 
@@ -36,7 +59,119 @@ export const ANNOUNCEMENT_TEMPLATES: Record<
   IMPORTANT: { label: 'Annonce importante', color: '#dc2626', icon: 'megaphone' },
   CONGRATS: { label: 'Félicitations', color: '#db2777', icon: 'party-popper' },
   EVENT: { label: 'Événement', color: '#ea580c', icon: 'calendar-clock' },
+  SAFETY: { label: 'Consigne de sécurité', color: '#d97706', icon: 'hard-hat' },
+  VISIT: { label: 'Visite ou audit', color: '#4338ca', icon: 'clipboard-check' },
+  TEAM_RECORD: { label: 'Record d’équipe', color: '#854d0e', icon: 'medal' },
+  NEW_PRODUCT: { label: 'Nouveau produit', color: '#0891b2', icon: 'package-open' },
+  CANTEEN_MENU: { label: 'Menu de la cantine', color: '#65a30d', icon: 'utensils-crossed' },
+  TRAINING: { label: 'Formation', color: '#c026d3', icon: 'graduation-cap' },
+  JOB_OFFER: { label: 'Offre d’emploi interne', color: '#7c2d12', icon: 'briefcase-business' },
+  ADMIN_REMINDER: { label: 'Rappel administratif', color: '#57534e', icon: 'file-clock' },
+  COUNTDOWN: { label: 'Compte à rebours', color: '#7e22ce', icon: 'hourglass' },
+  RETIREMENT: { label: 'Départ à la retraite', color: '#9f1239', icon: 'sunset' },
+  CONDOLENCES: { label: 'Condoléances', color: '#334155', icon: 'flower-2' },
+  OCCASION: { label: 'Fêtes et occasions', color: '#047857', icon: 'moon-star' },
+  SOLIDARITY: { label: 'Action solidaire', color: '#e11d48', icon: 'hand-heart' },
 };
+
+/** Familles de types, pour présenter le choix du type par thème. */
+export const ANNOUNCEMENT_GROUPS: Array<{ label: string; types: AnnouncementType[] }> = [
+  { label: 'Annonces générales', types: ['NEW_JOINER', 'DAY_OFF', 'PROMOTION', 'IMPORTANT', 'CONGRATS', 'EVENT'] },
+  { label: 'Sécurité et qualité', types: ['SAFETY', 'VISIT'] },
+  { label: 'Production et performance', types: ['TEAM_RECORD', 'NEW_PRODUCT'] },
+  { label: 'Vie au travail', types: ['CANTEEN_MENU', 'TRAINING', 'JOB_OFFER', 'ADMIN_REMINDER', 'COUNTDOWN'] },
+  { label: 'Moments humains', types: ['RETIREMENT', 'CONDOLENCES', 'OCCASION', 'SOLIDARITY'] },
+];
+
+/** Types d'annonce qui citent des personnes (photo, nom, poste…). */
+export const PERSON_TYPES: readonly AnnouncementType[] = ['NEW_JOINER', 'PROMOTION', 'CONGRATS', 'RETIREMENT', 'CONDOLENCES'];
+
+/** Équipements de protection individuelle (consigne de sécurité). */
+export const PPE_ITEMS = ['HELMET', 'GLASSES', 'EARPLUGS', 'MASK', 'GLOVES', 'VEST', 'SHOES', 'HAIRNET', 'HARNESS'] as const;
+export type PpeItem = (typeof PPE_ITEMS)[number];
+export const PPE_LABELS: Record<PpeItem, string> = {
+  HELMET: 'Casque',
+  GLASSES: 'Lunettes de protection',
+  EARPLUGS: 'Protection auditive',
+  MASK: 'Masque',
+  GLOVES: 'Gants',
+  VEST: 'Gilet haute visibilité',
+  SHOES: 'Chaussures de sécurité',
+  HAIRNET: 'Charlotte',
+  HARNESS: 'Harnais',
+};
+
+/** Visite ou audit : nature de la visite. */
+export const VISIT_KINDS = ['CLIENT', 'AUDIT', 'DELEGATION', 'OTHER'] as const;
+export type VisitKind = (typeof VISIT_KINDS)[number];
+export const VISIT_KIND_LABELS: Record<VisitKind, string> = {
+  CLIENT: 'Visite client',
+  AUDIT: 'Audit',
+  DELEGATION: 'Délégation officielle',
+  OTHER: 'Autre visite',
+};
+
+/** Fêtes et occasions. */
+export const OCCASION_KINDS = [
+  'RAMADAN',
+  'EID_FITR',
+  'EID_ADHA',
+  'MAWLID',
+  'HIJRI_NEW_YEAR',
+  'ACHURA',
+  'YENNAYER',
+  'NEW_YEAR',
+  'WOMEN_DAY',
+  'LABOUR_DAY',
+  'INDEPENDENCE_DAY',
+  'REVOLUTION_DAY',
+  'NATIONAL_DAY',
+  'OTHER',
+] as const;
+export type OccasionKind = (typeof OCCASION_KINDS)[number];
+export const OCCASION_LABELS: Record<OccasionKind, string> = {
+  RAMADAN: 'Ramadan',
+  EID_FITR: 'Aïd el-Fitr',
+  EID_ADHA: 'Aïd el-Adha',
+  MAWLID: 'Mawlid Ennabaoui',
+  HIJRI_NEW_YEAR: 'Nouvel an de l’Hégire',
+  ACHURA: 'Achoura',
+  YENNAYER: 'Yennayer',
+  NEW_YEAR: 'Nouvel an',
+  WOMEN_DAY: 'Journée de la femme (8 mars)',
+  LABOUR_DAY: 'Fête du travail (1er mai)',
+  INDEPENDENCE_DAY: 'Fête de l’indépendance (5 juillet)',
+  REVOLUTION_DAY: 'Anniversaire du 1er Novembre',
+  NATIONAL_DAY: 'Fête nationale',
+  OTHER: 'Autre occasion',
+};
+
+/** Action solidaire : nature de l'action. */
+export const SOLIDARITY_KINDS = ['BLOOD', 'COLLECTION', 'GREEN', 'OTHER'] as const;
+export type SolidarityKind = (typeof SOLIDARITY_KINDS)[number];
+export const SOLIDARITY_KIND_LABELS: Record<SolidarityKind, string> = {
+  BLOOD: 'Don du sang',
+  COLLECTION: 'Collecte solidaire',
+  GREEN: 'Journée verte / environnement',
+  OTHER: 'Autre action',
+};
+
+/** Nouveau produit : saveur (donne les couleurs de la diapositive). */
+export const FLAVORS = ['NATURE', 'STRAWBERRY', 'CHOCOLATE', 'MANGO', 'VANILLA', 'RED_FRUITS', 'BANANA', 'APRICOT'] as const;
+export type Flavor = (typeof FLAVORS)[number];
+export const FLAVOR_LABELS: Record<Flavor, string> = {
+  NATURE: 'Nature',
+  STRAWBERRY: 'Fraise',
+  CHOCOLATE: 'Chocolat',
+  MANGO: 'Mangue',
+  VANILLA: 'Vanille',
+  RED_FRUITS: 'Fruits rouges',
+  BANANA: 'Banane',
+  APRICOT: 'Abricot',
+};
+
+/** Nombre maximal de lignes (menu, horaires spéciaux…). */
+export const MAX_DETAIL_ROWS = 8;
 
 /** Proverbes : provenance. */
 export const PROVERB_SOURCES = ['LIBRARY', 'EXCEL', 'ONLINE', 'MANUAL'] as const;

@@ -51,9 +51,9 @@ export const suggestionsRouter = Router();
 suggestionsRouter.use(requireAuth, requireOrg);
 
 /** Changer la période : personnes qui publient sans validation dans l'entité. */
-const canConfigure = (req: Request) => req.access!.can('announcements.publish', req.orgId!);
+const canConfigure = (req: Request) => req.access!.can('suggestions.configure', req.orgId!);
 
-const canUse = (req: Request) => req.access!.can('announcements.edit', req.orgId!) || req.access!.can('announcements.publish', req.orgId!);
+const canUse = (req: Request) => req.access!.can('suggestions.use', req.orgId!);
 
 const toCustomDto = (c: CustomOccasion): CustomOccasionDto => ({
   id: c.id,

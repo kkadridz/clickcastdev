@@ -24,6 +24,9 @@ export const isScreenConnected = (screenId: string) => (connectedScreens.get(scr
 /** Écrans en veille d'après leur dernier signal de vie. */
 const sleepingScreens = new Set<string>();
 export const isScreenSleeping = (screenId: string) => sleepingScreens.has(screenId);
+/** Écrans qui affichent le logo seul (touche du clavier de l'écran). */
+const logoScreens = new Set<string>();
+export const isScreenLogo = (screenId: string) => logoScreens.has(screenId);
 
 const clip = (v: unknown, max = 40) => (typeof v === 'string' ? v.slice(0, max) : null);
 
@@ -53,6 +56,8 @@ export function setupRealtime(httpServer: HttpServer): Server {
     socket.on(PLAYER_EVENTS.heartbeat, async (payload: Partial<HeartbeatPayload> | undefined) => {
       if (payload?.sleeping) sleepingScreens.add(screenId);
       else sleepingScreens.delete(screenId);
+      if (payload?.logoMode) logoScreens.add(screenId);
+      else logoScreens.delete(screenId);
       await prisma.screen.updateMany({
         where: { id: screenId },
         data: { lastSeenAt: new Date(), appVersion: clip(payload?.appVersion), resolution: clip(payload?.resolution, 20) },
@@ -66,6 +71,7 @@ export function setupRealtime(httpServer: HttpServer): Server {
       else {
         connectedScreens.delete(screenId);
         sleepingScreens.delete(screenId);
+        logoScreens.delete(screenId);
       }
       notifyAdmins();
     });
