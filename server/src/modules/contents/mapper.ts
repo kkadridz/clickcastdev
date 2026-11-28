@@ -3,6 +3,7 @@
  * (back-office : ContentDto ; écrans : PlayerContent).
  */
 import { parseDetails } from '@baladna/shared';
+import { config } from '../../config';
 import type {
   Access,
   AdvanceMode,
@@ -38,7 +39,8 @@ type ContentWithPersons = Prisma.ContentGetPayload<{ include: { persons: true } 
   document?: { pageCount: number | null } | null;
 };
 
-export const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
+/** Lien d'un média (absolu dans le cloud, quand l'interface est servie par une autre adresse). */
+export const mediaUrl = (id: string | null) => (id ? `${config.publicApiUrl}/api/media/${id}` : null);
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Préfixe des privilèges selon le genre : "announcements", "videos" ou "documents". */
@@ -113,7 +115,7 @@ export function toContentDto(c: ContentWithRelations, access: Access): ContentDt
     video: c.video
       ? {
           status: c.video.status as NonNullable<ContentDto['video']>['status'],
-          thumbnailUrl: c.video.thumbnailKey ? `/api/media/${c.video.id}/thumbnail` : null,
+          thumbnailUrl: c.video.thumbnailKey ? `${config.publicApiUrl}/api/media/${c.video.id}/thumbnail` : null,
           durationSec: c.video.durationSec,
         }
       : null,

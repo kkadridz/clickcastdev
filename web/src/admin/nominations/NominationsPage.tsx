@@ -20,7 +20,7 @@ import {
   type NominationReason,
   type PlaceSet,
 } from '@baladna/shared';
-import { api, ApiError } from '../../lib/api';
+import { mediaUrl, api, ApiError } from '../../lib/api';
 import { Avatar, cn } from '../../slides/parts';
 import { EmployeeOfMonthSlide } from '../../slides/special';
 import { toDateTimeInput } from '../announcements/formState';
@@ -485,7 +485,7 @@ function NominationForm({ month, initial, onCancel, onSaved }: { month: string; 
         fullName: d.fullName || '…',
         jobTitle: d.jobTitle ?? '',
         department: d.department ?? '',
-        photoUrl: d.photoId ? `/api/media/${d.photoId}` : null,
+        photoUrl: d.photoId ? mediaUrl(d.photoId) : null,
         reason: (d.reason || 'OTHER') as NominationReason,
         details: d.details,
       }}

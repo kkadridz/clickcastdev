@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { HEARTBEAT_INTERVAL_MS, PLAYER_EVENTS, type PlayerAlert, type PlayerSnapshot } from '@baladna/shared';
-import { api, ApiError } from '../lib/api';
+import { API_ORIGIN, api, ApiError } from '../lib/api';
 import { syncMediaCache } from './offline';
 import { authHeader, SNAPSHOT_KEY } from './session';
 
@@ -116,7 +116,7 @@ export function useSnapshot(source: SnapshotSource | null): SnapshotState {
     void refresh();
     const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
 
-    const socket = io('/player', { auth: { token } });
+    const socket = io(`${API_ORIGIN}/player`, { auth: { token } });
     const heartbeat = () =>
       socket.emit(PLAYER_EVENTS.heartbeat, {
         appVersion: __APP_VERSION__,
@@ -169,7 +169,7 @@ export function useSnapshot(source: SnapshotSource | null): SnapshotState {
 export function usePairingSocket(token: string | null, enabled: boolean, onPaired: () => void) {
   useEffect(() => {
     if (!token || !enabled) return;
-    const socket = io('/player', { auth: { token } });
+    const socket = io(`${API_ORIGIN}/player`, { auth: { token } });
     socket.on(PLAYER_EVENTS.screenUpdated, onPaired);
     return () => {
       socket.disconnect();

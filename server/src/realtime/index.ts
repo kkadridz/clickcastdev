@@ -11,6 +11,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import { ADMIN_EVENTS, PLAYER_EVENTS, type HeartbeatPayload } from '@baladna/shared';
+import { config } from '../config';
 import { prisma } from '../db';
 import { cleanIp } from '../lib/ip';
 import { sessionFromCookieHeader, verifySessionToken } from '../modules/auth/session';
@@ -31,8 +32,8 @@ export const isScreenLogo = (screenId: string) => logoScreens.has(screenId);
 const clip = (v: unknown, max = 40) => (typeof v === 'string' ? v.slice(0, max) : null);
 
 export function setupRealtime(httpServer: HttpServer): Server {
-  // Même origine que l'interface web : aucune configuration CORS nécessaire.
-  io = new Server(httpServer);
+  // Interface hébergée ailleurs (Vercel) : son adresse est autorisée (WEB_ORIGINS).
+  io = new Server(httpServer, config.webOrigins.length ? { cors: { origin: config.webOrigins, credentials: true } } : {});
 
   // --- Écrans -----------------------------------------------------------------
   const players = io.of('/player');
@@ -79,7 +80,8 @@ export function setupRealtime(httpServer: HttpServer): Server {
 
   // --- Back-office ------------------------------------------------------------
   io.of('/admin').use((socket, next) => {
-    const token = sessionFromCookieHeader(socket.handshake.headers.cookie);
+    // Cookie (même adresse) ou jeton envoyé par l'interface (hébergée ailleurs).
+    const token = sessionFromCookieHeader(socket.handshake.headers.cookie) ?? (socket.handshake.auth?.token as string | undefined);
     if (!token || !verifySessionToken(token)) return next(new Error('unauthorized'));
     next();
   });

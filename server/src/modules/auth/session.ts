@@ -23,7 +23,12 @@ declare module 'express-serve-static-core' {
   }
 }
 
-export function openSession(res: Response, userId: string) {
+/**
+ * Ouvre une session : cookie httpOnly (interface et API à la même adresse) ET jeton renvoyé
+ * à l'interface (interface hébergée ailleurs, ex. Vercel : le navigateur bloque alors les cookies
+ * d'un autre site ; l'interface envoie le jeton dans l'en-tête « Authorization: Bearer … »).
+ */
+export function openSession(res: Response, userId: string): string {
   const token = jwt.sign({ sub: userId }, config.JWT_SECRET, { expiresIn: `${SESSION_HOURS}h` });
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -32,6 +37,13 @@ export function openSession(res: Response, userId: string) {
     maxAge: SESSION_HOURS * 3600 * 1000,
     path: '/',
   });
+  return token;
+}
+
+/** Jeton de session envoyé dans « Authorization: Bearer … » (interface hébergée ailleurs). */
+function bearerToken(req: Request): string | null {
+  const h = req.headers.authorization;
+  return h?.startsWith('Bearer ') ? h.slice(7).trim() : null;
 }
 
 export function closeSession(res: Response) {
@@ -61,7 +73,8 @@ export function toLanguage(value: string | null): Language | null {
 
 /** Exige un utilisateur connecté et actif ; sinon répond 401. */
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const token: unknown = req.cookies?.[SESSION_COOKIE];
+  const cookie: unknown = req.cookies?.[SESSION_COOKIE];
+  const token = typeof cookie === 'string' ? cookie : bearerToken(req);
   if (typeof token !== 'string') {
     res.status(401).json({ error: 'Veuillez vous connecter' });
     return;

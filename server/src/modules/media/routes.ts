@@ -16,6 +16,7 @@ import { extname } from 'node:path';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import multer from 'multer';
 import { ACCEPTED_DOCUMENT_EXTENSIONS, ACCEPTED_VIDEO_TYPES, MAX_DOCUMENT_MB, MAX_VIDEO_MB, type MediaDto, type MediaInfoDto } from '@baladna/shared';
+import { config } from '../../config';
 import { prisma } from '../../db';
 import { IMAGE_VARIANTS, processImage, type ImageVariant } from '../../media/images';
 import { enqueueDocument } from '../../media/documents';
@@ -72,7 +73,7 @@ const receiveImage = receive(imageUpload.single('file'), MAX_IMAGE_MB);
 const receiveDocument = receive(documentUpload.single('file'), MAX_DOCUMENT_MB);
 const receiveVideo = receive(videoUpload.single('file'), MAX_VIDEO_MB);
 
-const thumbUrl = (m: { id: string; thumbnailKey: string | null }) => (m.thumbnailKey ? `/api/media/${m.id}/thumbnail` : null);
+const thumbUrl = (m: { id: string; thumbnailKey: string | null }) => (m.thumbnailKey ? `${config.publicApiUrl}/api/media/${m.id}/thumbnail` : null);
 
 export const mediaRouter = Router();
 
@@ -116,7 +117,7 @@ mediaRouter.post('/', requireAuth, async (req, res) => {
     compressedBytes: media.sizeBytes,
   });
 
-  const body: MediaDto = { id: media.id, url: `/api/media/${media.id}`, width: media.width, height: media.height };
+  const body: MediaDto = { id: media.id, url: `${config.publicApiUrl}/api/media/${media.id}`, width: media.width, height: media.height };
   res.status(201).json(body);
 });
 
@@ -144,7 +145,7 @@ mediaRouter.post('/video', requireAuth, async (req, res) => {
   await audit(req, 'UPLOAD', 'MediaFile', media.id, { name: media.originalName, originalBytes: file.size });
   enqueueVideo(media.id, file.path);
 
-  const body: MediaDto = { id: media.id, url: `/api/media/${media.id}`, width: null, height: null };
+  const body: MediaDto = { id: media.id, url: `${config.publicApiUrl}/api/media/${media.id}`, width: null, height: null };
   res.status(202).json(body);
 });
 
@@ -171,7 +172,7 @@ mediaRouter.post('/document', requireAuth, async (req, res) => {
   });
   await audit(req, 'UPLOAD', 'MediaFile', media.id, { name: media.originalName, originalBytes: file.size });
   enqueueDocument(media.id, file.path);
-  const body: MediaDto = { id: media.id, url: `/api/media/${media.id}`, width: null, height: null };
+  const body: MediaDto = { id: media.id, url: `${config.publicApiUrl}/api/media/${media.id}`, width: null, height: null };
   res.status(202).json(body);
 });
 
@@ -184,7 +185,7 @@ mediaRouter.get('/:id/info', requireAuth, async (req, res) => {
   }
   const body: MediaInfoDto = {
     id: m.id,
-    url: `/api/media/${m.id}`,
+    url: `${config.publicApiUrl}/api/media/${m.id}`,
     kind: m.kind as MediaInfoDto['kind'],
     status: m.status as MediaInfoDto['status'],
     progress: m.status === 'PROCESSING' ? videoProgress(m.id) : null,

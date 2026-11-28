@@ -1,21 +1,26 @@
 /**
  * Connexion à la base de données via Prisma.
  *
- * En local : SQLite (adaptateur better-sqlite3).
- * Pour PostgreSQL dans le cloud, on remplacera l'adaptateur par
- * @prisma/adapter-pg ; le reste du code ne change pas.
+ * Le type de base est choisi d'après DATABASE_URL (rien d'autre à changer) :
+ *  - "file:./prisma/dev.db"          → SQLite (en local, adaptateur better-sqlite3) ;
+ *  - "postgresql://…" / "postgres://…" → PostgreSQL (cloud, ex. Neon ; adaptateur pg).
+ *
+ * Le client Prisma est généré pour l'un ou l'autre (cf. prisma.config.ts).
  */
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+import { resolve } from 'node:path';
 import { PrismaClient } from './generated/prisma/client';
 import { config, SERVER_ROOT } from './config';
-import { resolve } from 'node:path';
 
-/** Transforme "file:./prisma/dev.db" en chemin absolu (relatif à server/). */
-function sqlitePath(url: string): string {
-  const path = url.replace(/^file:/, '');
-  return resolve(SERVER_ROOT, path);
+export const isPostgres = /^postgres(ql)?:\/\//.test(config.DATABASE_URL);
+
+async function createAdapter() {
+  if (isPostgres) {
+    const { PrismaPg } = await import('@prisma/adapter-pg');
+    return new PrismaPg({ connectionString: config.DATABASE_URL });
+  }
+  const { PrismaBetterSqlite3 } = await import('@prisma/adapter-better-sqlite3');
+  // "file:./prisma/dev.db" → chemin absolu (relatif à server/).
+  return new PrismaBetterSqlite3({ url: resolve(SERVER_ROOT, config.DATABASE_URL.replace(/^file:/, '')) });
 }
 
-const adapter = new PrismaBetterSqlite3({ url: sqlitePath(config.DATABASE_URL) });
-
-export const prisma = new PrismaClient({ adapter });
+export const prisma = new PrismaClient({ adapter: await createAdapter() });

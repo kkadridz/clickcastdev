@@ -5,7 +5,7 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Trash2, UserRound } from 'lucide-react';
 import type { MediaDto } from '@baladna/shared';
-import { ApiError, apiUpload } from '../lib/api';
+import { mediaUrl, ApiError, apiUpload } from '../lib/api';
 import { cn } from '../slides/parts';
 import { useT } from './i18n';
 import { Button } from './ui';
@@ -56,7 +56,7 @@ export function ImageUpload({
         )}
       >
         {value ? (
-          <img src={`/api/media/${value}`} alt="" className="h-full w-full object-cover" />
+          <img src={mediaUrl(value)} alt="" className="h-full w-full object-cover" />
         ) : (
           <Placeholder className="size-7" />
         )}

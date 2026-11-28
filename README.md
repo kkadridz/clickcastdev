@@ -323,6 +323,20 @@ Après avoir ajouté ou modifié un texte : `npm run i18n:check` liste les tradu
 - Le vert reste réservé aux états « positifs » (validé, en ligne, jours sans accident) et le
   rouge vif aux alertes : ce sont des codes de signalisation, pas des couleurs de marque.
 
+## Déploiement cloud
+
+Hébergement prévu : **Vercel** (interface), **Render** (serveur Node, toujours allumé : temps réel,
+compression des vidéos), **Neon** (PostgreSQL) et **Cloudflare R2** (médias, compatible S3).
+Le guide pas à pas est dans [docs/DEPLOIEMENT-CLOUD.md](docs/DEPLOIEMENT-CLOUD.md).
+
+Ce qui rend le projet prêt pour le cloud, sans rien changer en local :
+- **Base** : SQLite si `DATABASE_URL` commence par `file:`, PostgreSQL si elle commence par
+  `postgresql://` (schéma `server/prisma/postgres/`, copie générée de `server/prisma/schema.prisma`).
+- **Médias** : `STORAGE_DRIVER=local` (disque) ou `s3` (Cloudflare R2, AWS S3…).
+- **Interface séparée du serveur** : `VITE_API_URL` (Vercel) et `WEB_ORIGINS` / `PUBLIC_API_URL`
+  (serveur) ; connexion du back-office par jeton.
+- Fichiers de configuration : `vercel.json` et `render.yaml` à la racine.
+
 ## Tester avec de vrais écrans (version compilée)
 
 ```bash

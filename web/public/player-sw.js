@@ -4,12 +4,13 @@
  * Rôle : permettre à l'écran de fonctionner sans réseau.
  *  - Page du lecteur : réseau d'abord, copie locale si le réseau est coupé.
  *  - Scripts, styles, polices, logo : copie locale d'abord (fichiers versionnés).
- *  - Images et vidéos (/api/media/…) : téléchargées à l'avance et gardées ;
- *    les vidéos sont servies "par morceaux" depuis la copie locale.
+ *  - Images, vidéos et PDF (/api/media/…) : téléchargés à l'avance et gardés ;
+ *    les vidéos sont servies "par morceaux" depuis la copie locale. Ils peuvent venir
+ *    d'une autre adresse que la page (cloud : interface sur Vercel, serveur sur Render).
  *  - Tout le reste (API, temps réel) passe directement par le réseau.
  */
 const SHELL_CACHE = 'baladna-shell-v1';
-const MEDIA_CACHE = 'baladna-media-v1';
+const MEDIA_CACHE = 'baladna-media-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -51,14 +52,15 @@ let mediaSync = Promise.resolve();
 function syncMedia(urls) {
   mediaSync = mediaSync.then(async () => {
     const cache = await caches.open(MEDIA_CACHE);
-    const wanted = new Set(urls.map((u) => new URL(u, self.location.origin).pathname));
+    // Clé de cache = chemin (/api/media/…) ; téléchargement depuis l'adresse complète (serveur).
+    const wanted = new Map(urls.map((u) => [new URL(u, self.location.origin).pathname, new URL(u, self.location.origin).href]));
     for (const req of await cache.keys()) {
       if (!wanted.has(new URL(req.url).pathname)) await cache.delete(req);
     }
-    for (const path of wanted) {
+    for (const [path, href] of wanted) {
       if (await cache.match(path)) continue;
       try {
-        const res = await fetch(path);
+        const res = await fetch(href, { mode: 'cors' });
         if (res.ok && res.status === 200) await cache.put(path, res);
       } catch {
         /* réseau indisponible : réessayé à la prochaine synchronisation */
@@ -78,12 +80,15 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Médias : de la même adresse, ou du serveur de l'API hébergé ailleurs.
+  if (url.pathname.startsWith('/api/media/') && !url.pathname.endsWith('/info')) {
+    event.respondWith(media(req, url.pathname));
+    return;
+  }
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(networkFirst(req, '/player/'));
-  } else if (url.pathname.startsWith('/api/media/') && !url.pathname.endsWith('/info')) {
-    event.respondWith(media(req, url.pathname));
   } else if (url.pathname.startsWith('/assets/') || /\.(svg|woff2?|png|webp|ico)$/.test(url.pathname)) {
     event.respondWith(cacheFirst(req, url.pathname));
   }

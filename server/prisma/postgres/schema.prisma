@@ -1,0 +1,897 @@
+// ⚠️ FICHIER GÉNÉRÉ par scripts/sync-postgres-schema.mjs : ne pas modifier à la main.
+// Modifiez prisma/schema.prisma puis lancez « npm run db:postgres:sync -w server ».
+
+// =====================================================================
+// Modèle de données – Affichage dynamique Baladna
+//
+// En local : SQLite. Pour passer à PostgreSQL dans le cloud, changer
+// "provider" ci-dessous et DATABASE_URL dans le fichier .env.
+//
+// SQLite ne gère pas les "enums" : les champs à valeurs fixes (statut,
+// type…) sont stockés en texte. Les valeurs autorisées sont définies dans
+// shared/src/ et contrôlées par le code.
+//
+// Organisation multi-entités :
+//   Organization (entité : Baladna El Djazair, Baladna Qatar…)
+//     └── Zone → Screen
+// Les droits : Role (privilèges) attribué à un User par RoleAssignment,
+// pour une entité (ou toutes) et pour toutes ses zones (ou certaines).
+// =====================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------
+// Entités (filiales / sites)
+// ---------------------------------------------------------------------
+
+/// Entité : Baladna El Djazair, Baladna Qatar… (appelée « Organization » dans le code)
+model Organization {
+  id        String   @id @default(cuid())
+  /// Code court : DZ, QA…
+  code      String   @unique
+  name      String   @unique
+  /// Pays (code DZ, QA…) : détermine les dates importantes proposées aux RH
+  country   String?
+  /// Fuseau horaire du site (information ; les écrans utilisent l'heure du mini PC)
+  timezone  String   @default("Africa/Algiers")
+  /// Suggestions de contenu : période couverte, en mois (1 à 12)
+  suggestionMonths Int @default(6)
+  /// Bandeau défilant affiché sur les écrans de l'entité (false = bandeau retiré complètement)
+  tickerEnabled Boolean @default(true)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  zones          Zone[]
+  screens        Screen[]
+  screenOutages  ScreenOutage[]
+  contents       Content[]             @relation("ContentOwner")
+  groupContents  ContentOrganization[]
+  tickerMessages TickerMessage[]       @relation("TickerOwner")
+  groupTicker    TickerOrganization[]
+  alerts         EmergencyAlert[]
+  schedules      SleepSchedule[]
+  safetyCounters SafetyCounter[]
+  roles          Role[]
+  assignments    RoleAssignment[]
+  occasions      CustomOccasion[]
+  occasionDecisions OccasionDecision[]
+  proverbs       Proverb[]
+  dailyIdeas     DailyIdea[]
+  inspirationSettings InspirationSettings?
+  nominations    EmployeeNomination[]
+  areas          Area[]
+  auditLogs      AuditLog[]
+}
+
+// ---------------------------------------------------------------------
+// Utilisateurs, rôles et privilèges
+// ---------------------------------------------------------------------
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  name             String
+  passwordHash     String
+  active           Boolean   @default(true)
+  /// Langue de l'interface (fr | ar | en) ; null = pas encore choisie → anglais
+  language         String?
+  /// Limitation des tentatives de connexion
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  assignments       RoleAssignment[]
+  createdContents   Content[]        @relation("ContentCreatedBy")
+  validatedContents Content[]        @relation("ContentValidatedBy")
+  tickerMessages    TickerMessage[]
+  mediaFiles        MediaFile[]
+  auditLogs         AuditLog[]
+  alertsCreated     EmergencyAlert[] @relation("AlertCreatedBy")
+  alertsActivated   EmergencyAlert[] @relation("AlertActivatedBy")
+  alertsCleared     EmergencyAlert[] @relation("AlertClearedBy")
+  nominationsProposed EmployeeNomination[] @relation("NominationProposedBy")
+  nominationsDecided  EmployeeNomination[] @relation("NominationDecidedBy")
+}
+
+/// Rôle : un ensemble de privilèges (voir shared/src/permissions.ts).
+model Role {
+  id             String           @id @default(cuid())
+  /// Rôles système : SUPER_ADMIN, ADMIN, PUBLISHER, EDITOR, VIEWER, DEVICE_MANAGER (null = rôle personnalisé)
+  key            String?          @unique
+  name           String
+  description    String?
+  /// GLOBAL (utilisable dans toutes les entités) | ENTITY (propre à une entité)
+  scope          String           @default("GLOBAL")
+  organizationId String?
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Rôle verrouillé (Super Admin) : ses privilèges ne peuvent pas être modifiés
+  locked         Boolean          @default(false)
+  permissions    RolePermission[]
+  assignments    RoleAssignment[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+model RolePermission {
+  roleId     String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// Ex. announcements.approve
+  permission String
+
+  @@id([roleId, permission])
+}
+
+/// Attribution d'un rôle à un utilisateur, pour une entité (ou toutes) et des zones (ou toutes).
+model RoleAssignment {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId         String
+  role           Role             @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  /// null = toutes les entités (rôles GLOBAL uniquement)
+  organizationId String?
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// false = seulement les lieux listés (areas, zones, emplacements exacts)
+  allZones       Boolean          @default(true)
+  areas          AssignmentArea[]
+  zones          AssignmentZone[]
+  locations      AssignmentLocation[]
+  createdAt      DateTime         @default(now())
+
+  @@index([userId])
+}
+
+model AssignmentArea {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  areaId       String
+  area         Area           @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, areaId])
+}
+
+model AssignmentLocation {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  locationId   String
+  location     ExactLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, locationId])
+}
+
+model AssignmentZone {
+  assignmentId String
+  assignment   RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  zoneId       String
+  zone         Zone           @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([assignmentId, zoneId])
+}
+
+/// Historique des actions : qui a fait quoi et quand.
+model AuditLog {
+  id             String        @id @default(cuid())
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Entité concernée (null = action générale : connexion, rôles…)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  /// CREATE, UPDATE, DELETE, SUBMIT, APPROVE, REJECT, PUBLISH, ALERT_ON…
+  action         String
+  /// Content, TickerMessage, Screen…
+  entityType     String
+  entityId       String?
+  /// Détails au format JSON (texte)
+  details        String?
+  ipAddress      String?
+  createdAt      DateTime      @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([organizationId, createdAt])
+}
+
+// ---------------------------------------------------------------------
+// Contenu de la rotation principale (annonces + vidéos)
+// ---------------------------------------------------------------------
+
+model Content {
+  id             String       @id @default(cuid())
+  /// Entité propriétaire
+  organizationId String
+  organization   Organization @relation("ContentOwner", fields: [organizationId], references: [id], onDelete: Cascade)
+  /// ANNOUNCEMENT | VIDEO | DOCUMENT (présentation PDF / PowerPoint)
+  kind           String
+  /// Pour les annonces : NEW_JOINER | DAY_OFF | PROMOTION | IMPORTANT | CONGRATS | EVENT | SAFETY | … (cf. ANNOUNCEMENT_TYPES)
+  type           String?
+  title          String
+  body           String       @default("")
+  /// fr | ar | en
+  language       String       @default("fr")
+  /// Période d'affichage (fin facultative = sans limite)
+  startAt        DateTime
+  endAt          DateTime?
+  /// Durée à l'écran en secondes (vidéos : durée réelle)
+  durationSec    Int          @default(10)
+  /// Plus la valeur est haute, plus le contenu passe en premier
+  priority       Int          @default(0)
+  /// Ciblage : ENTITY (tous les écrans de l'entité) | ZONES (ContentZone) | GROUP (toutes les entités de ContentOrganization)
+  targetMode     String       @default("ENTITY")
+
+  // --- Circuit de validation ---
+  /// DRAFT | PENDING | APPROVED | REJECTED | ARCHIVED
+  status          String    @default("DRAFT")
+  rejectionReason String?
+  createdById     String
+  createdBy       User      @relation("ContentCreatedBy", fields: [createdById], references: [id])
+  validatedById   String?
+  validatedBy     User?     @relation("ContentValidatedBy", fields: [validatedById], references: [id], onDelete: SetNull)
+  validatedAt     DateTime?
+
+  // --- Médias ---
+  imageId String?
+  image   MediaFile? @relation("ContentImage", fields: [imageId], references: [id], onDelete: SetNull)
+  videoId String?
+  video   MediaFile? @relation("ContentVideo", fields: [videoId], references: [id], onDelete: SetNull)
+  /// Vidéos : lecture sans son par défaut
+  muted   Boolean    @default(true)
+  /// Présentations : fichier PDF (PowerPoint converti), défilement des pages
+  documentId  String?
+  document    MediaFile? @relation("ContentDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  /// AUTO (délai par page) | MANUAL (touches du clavier)
+  advanceMode String     @default("AUTO")
+  /// Délai d'affichage de chaque page (secondes), en mode AUTO
+  pageSec     Int        @default(10)
+  /// ROTATION (avec les annonces) | EXCLUSIVE (seule à l'écran, en plein écran)
+  displayMode String     @default("ROTATION")
+  /// Affichage activé : false = retiré des écrans sans être supprimé ni repasser en validation
+  enabled Boolean    @default(true)
+
+  // --- Champs propres à certains types d'annonce ---
+  eventAt          DateTime?
+  eventLocation    String?
+  offFrom          DateTime?
+  offTo            DateTime?
+  congratsCategory String?
+  /// Modèle de « Bienvenue » : STANDARD (cartes) | PROFILE (portrait et parcours)
+  layout           String?
+  /// Champs propres aux autres types (menu, chiffres clés, EPI…), en JSON. Cf. announcementDetailsSchema.
+  details          String?
+
+  persons       ContentPerson[]
+  zones         ContentZone[]
+  areas         ContentArea[]
+  locations     ContentLocation[]
+  organizations ContentOrganization[]
+  /// Écrans dont ce contenu a été retiré (exception au ciblage)
+  screenExclusions ScreenContentExclusion[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, status, startAt, endAt])
+}
+
+/// Personne citée dans une annonce (nouveaux arrivants, promotion, félicitations).
+model ContentPerson {
+  id          String     @id @default(cuid())
+  contentId   String
+  content     Content    @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  fullName    String
+  photoId     String?
+  photo       MediaFile? @relation("PersonPhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  jobTitle    String?
+  newJobTitle String?
+  department  String?
+  arrivalDate DateTime?
+  message     String?
+  sortOrder   Int        @default(0)
+}
+
+/// Ciblage d'un contenu sur des zones (mode ZONES).
+model ContentArea {
+  contentId String
+  content   Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  areaId    String
+  area      Area    @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, areaId])
+}
+
+model ContentLocation {
+  contentId  String
+  content    Content       @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  locationId String
+  location   ExactLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, locationId])
+}
+
+model ContentZone {
+  contentId String
+  content   Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  zoneId    String
+  zone      Zone    @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, zoneId])
+}
+
+/// Message de groupe : entités où le contenu est diffusé (mode GROUP).
+model ContentOrganization {
+  contentId      String
+  content        Content      @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, organizationId])
+}
+
+// ---------------------------------------------------------------------
+// Bandeau défilant
+// ---------------------------------------------------------------------
+
+model TickerMessage {
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation("TickerOwner", fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  language       String               @default("fr")
+  sortOrder      Int                  @default(0)
+  active         Boolean              @default(true)
+  startAt        DateTime?
+  endAt          DateTime?
+  /// ENTITY | ZONES | GROUP (comme les contenus)
+  targetMode     String               @default("ENTITY")
+  createdById    String?
+  createdBy      User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  zones          TickerZone[]
+  areas          TickerArea[]
+  locations      TickerLocation[]
+  organizations  TickerOrganization[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+}
+
+model TickerArea {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  areaId          String
+  area            Area          @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, areaId])
+}
+
+model TickerLocation {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  locationId      String
+  location        ExactLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, locationId])
+}
+
+model TickerZone {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  zoneId          String
+  zone            Zone          @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, zoneId])
+}
+
+model TickerOrganization {
+  tickerMessageId String
+  tickerMessage   TickerMessage @relation(fields: [tickerMessageId], references: [id], onDelete: Cascade)
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([tickerMessageId, organizationId])
+}
+
+// ---------------------------------------------------------------------
+// Médias (images et vidéos envoyées)
+// ---------------------------------------------------------------------
+
+model MediaFile {
+  id           String   @id @default(cuid())
+  /// IMAGE | VIDEO | DOCUMENT
+  kind         String
+  originalName String
+  /// Chemin relatif dans le stockage (disque local ou S3), ex. videos/2026/11/abc.mp4
+  storageKey   String   @unique
+  thumbnailKey String?
+  mimeType     String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  /// Vidéos : durée en secondes
+  durationSec  Float?
+  /// Présentations (PDF) : nombre de pages
+  pageCount    Int?
+  /// PROCESSING (compression en cours) | READY | FAILED
+  status       String   @default("PROCESSING")
+  errorMessage String?
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  contentImages  Content[]       @relation("ContentImage")
+  contentVideos  Content[]       @relation("ContentVideo")
+  contentDocuments Content[]     @relation("ContentDocument")
+  personPhotos   ContentPerson[] @relation("PersonPhoto")
+  employeePhotos Employee[]      @relation("EmployeePhoto")
+  nominationPhotos EmployeeNomination[] @relation("NominationPhoto")
+  inspirationQrCodes InspirationSettings[] @relation("InspirationQr")
+}
+
+// ---------------------------------------------------------------------
+// Écrans, zones et planning de veille
+// ---------------------------------------------------------------------
+
+model Zone {
+  id              String           @id @default(cuid())
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Area qui contient la zone
+  areaId          String
+  area            Area             @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  /// ex. Production, Cantine, Entrée, Bureaux (unique dans une area)
+  name            String
+  description     String?
+  sleepScheduleId String?
+  sleepSchedule   SleepSchedule?   @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
+  screens         Screen[]
+  contents        ContentZone[]
+  tickerMessages  TickerZone[]
+  assignments     AssignmentZone[]
+  alerts          AlertZone[]
+  locations       ExactLocation[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([areaId, name])
+  @@index([organizationId])
+}
+
+model Screen {
+  id               String         @id @default(cuid())
+  /// Entité de l'écran (null tant qu'il n'est pas appairé)
+  organizationId   String?
+  organization     Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  zoneId           String?
+  zone             Zone?          @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  /// Emplacement exact (dans la zone de l'écran)
+  locationId       String?
+  location         ExactLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  /// Code affiché à l'écran lors de l'appairage
+  pairingCode      String?        @unique
+  pairingExpiresAt DateTime?
+  /// Empreinte (hash) du jeton d'écran – le jeton lui-même n'est jamais stocké
+  tokenHash        String?        @unique
+  /// PENDING (en attente d'appairage) | ACTIVE | DISABLED
+  status           String         @default("PENDING")
+  /// Supervision
+  lastSeenAt       DateTime?
+  appVersion       String?
+  ipAddress        String?
+  resolution       String?
+  /// Planning propre à l'écran (remplace celui de la zone)
+  sleepScheduleId  String?
+  sleepSchedule    SleepSchedule? @relation(fields: [sleepScheduleId], references: [id], onDelete: SetNull)
+  outages          ScreenOutage[]
+  /// Contenus retirés de cet écran seulement (le ciblage de l'annonce reste inchangé)
+  contentExclusions ScreenContentExclusion[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+/// Historique des déconnexions d'un écran (gardé 30 jours).
+/// Exception au ciblage : ce contenu n'est PAS diffusé sur cet écran, même s'il le vise.
+model ScreenContentExclusion {
+  screenId    String
+  screen      Screen   @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  contentId   String
+  content     Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@id([screenId, contentId])
+  @@index([contentId])
+}
+
+model ScreenOutage {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  screenId       String
+  screen         Screen       @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  /// Déconnexion : heure du dernier signal reçu
+  startedAt      DateTime
+  /// Reconnexion (null = toujours hors ligne)
+  endedAt        DateTime?
+
+  @@index([organizationId, startedAt])
+  @@index([screenId, endedAt])
+}
+
+/// Planning de mise en veille (écran noir hors des plages d'allumage).
+model SleepSchedule {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  rules          SleepRule[]
+  zones          Zone[]
+  screens        Screen[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, name])
+}
+
+/// Plage d'allumage : ex. lundi 06:00 → 20:00. Hors plages = veille.
+model SleepRule {
+  id         String        @id @default(cuid())
+  scheduleId String
+  schedule   SleepSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  /// 0 = dimanche … 6 = samedi
+  dayOfWeek  Int
+  /// Format HH:MM
+  onTime     String
+  offTime    String
+}
+
+// ---------------------------------------------------------------------
+// Alerte urgente, sécurité, anniversaires, réglages
+// ---------------------------------------------------------------------
+
+/// Alerte qui remplace l'affichage des écrans de l'entité (ou de certaines zones)
+/// jusqu'à son retrait.
+///
+/// Cycle de vie (status) :
+///   PENDING  → demandée, en attente de validation par un Publisher
+///   ACTIVE   → affichée sur les écrans (validée, ou déclenchée directement par un valideur)
+///   CLEARED  → retirée (clearedAt / clearedBy)
+///   REJECTED → refusée ou annulée avant diffusion (clearedAt / clearedBy + rejectReason)
+model EmergencyAlert {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String
+  message        String
+  /// SAFETY | EVACUATION | INFO
+  level          String       @default("SAFETY")
+  /// Son répété sur les écrans : EVACUATION | SAFETY | INFO ; null = alerte silencieuse
+  sound          String?
+  /// PENDING | ACTIVE | CLEARED | REJECTED
+  status         String       @default("ACTIVE")
+  /// Lieux visés : areas, zones, emplacements exacts (aucun = toute l'entité)
+  zones          AlertZone[]
+  areas          AlertArea[]
+  locations      AlertLocation[]
+  /// Demande (auteur)
+  createdAt      DateTime     @default(now())
+  createdById    String?
+  createdBy      User?        @relation("AlertCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  /// Mise en diffusion (null tant qu'elle n'est pas validée) ; activatedBy = valideur
+  activatedAt    DateTime?
+  activatedById  String?
+  activatedBy    User?        @relation("AlertActivatedBy", fields: [activatedById], references: [id], onDelete: SetNull)
+  /// Retrait, refus ou annulation
+  clearedAt      DateTime?
+  clearedById    String?
+  clearedBy      User?        @relation("AlertClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+  rejectReason   String?
+
+  @@index([organizationId, status])
+}
+
+model AlertArea {
+  alertId String
+  alert   EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  areaId  String
+  area    Area           @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, areaId])
+}
+
+model AlertLocation {
+  alertId    String
+  alert      EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  locationId String
+  location   ExactLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, locationId])
+}
+
+model AlertZone {
+  alertId String
+  alert   EmergencyAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  zoneId  String
+  zone    Zone           @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, zoneId])
+}
+
+/// Compteur "X jours sans accident" : un par entité.
+/// Compteur « jours sans accident » : un général par entité (placeKind ENTITY) et,
+/// au besoin, un par area, zone ou emplacement exact. Chaque écran affiche le plus précis.
+model SafetyCounter {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// ENTITY | area | zone | location
+  placeKind      String       @default("ENTITY")
+  placeId        String?
+  lastAccidentAt DateTime
+  recordDays     Int          @default(0)
+  visible        Boolean      @default(true)
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+/// Employés (anniversaires du jour – import Excel).
+model Employee {
+  id          String     @id @default(cuid())
+  fullName    String
+  birthDate   DateTime
+  department  String?
+  photoId     String?
+  photo       MediaFile? @relation("EmployeePhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  active      Boolean    @default(true)
+  /// Identifiant du lot d'import Excel
+  importBatch String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([active])
+}
+
+/// Réglages divers (clé / valeur).
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+/// Date importante ajoutée par les RH (en plus du calendrier intégré, voir shared/src/occasions.ts).
+model CustomOccasion {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// AAAA-MM-JJ (si "yearly", seuls le mois et le jour comptent)
+  date           String
+  yearly         Boolean      @default(true)
+  /// Modèle d'annonce : IMPORTANT | CONGRATS | DAY_OFF | EVENT
+  type           String
+  daysOff        Int          @default(1)
+  language       String       @default("fr")
+  title          String
+  body           String       @default("")
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId])
+}
+
+/// Suite donnée à une suggestion : annonce créée (USED) ou ignorée (DISMISSED).
+model OccasionDecision {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Clé de l'occasion (catalogue) ou « custom:<id> »
+  occasionKey    String
+  /// AAAA-MM-JJ : la même fête revient chaque année
+  date           String
+  status         String
+  contentId      String?
+  userId         String?
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, occasionKey, date])
+}
+
+/// Date récupérée en ligne lors de la vérification du calendrier (chaque matin ou à la demande).
+///  - source "hijri"   : fête islamique (api.aladhan.com), ref = « <clé de l'occasion>:<année de l'Hégire> »
+///  - source "holiday" : jour férié officiel d'un pays (date.nager.at), ref = « <pays>:<AAAA-MM-JJ> »
+model CalendarEntry {
+  id        String   @id @default(cuid())
+  source    String
+  ref       String
+  /// Pays (holiday) ; vide pour les fêtes islamiques (communes à tous les pays)
+  country   String   @default("")
+  /// AAAA-MM-JJ
+  date      String
+  name      String
+  fetchedAt DateTime @default(now())
+
+  @@unique([source, ref])
+}
+
+/// Journal des vérifications du calendrier en ligne.
+model CalendarSync {
+  id         String    @id @default(cuid())
+  /// AUTO (chaque matin) | MANUAL (bouton)
+  trigger    String
+  userId     String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  ok         Boolean   @default(false)
+  message    String    @default("")
+}
+
+/// Adresses IP (ou plages CIDR) autorisées à demander l'appairage d'un nouvel écran.
+/// En local : 127.0.0.1 et ::1 ; dans le cloud : adresses IP publiques des sites.
+model AllowedScreenNetwork {
+  id          String   @id @default(cuid())
+  /// Adresse (192.168.1.20, 2001:db8::1) ou plage (41.200.10.0/24)
+  value       String   @unique
+  label       String   @default("")
+  createdById String?
+  createdAt   DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Proverbes et idée du jour (par entité)
+// ---------------------------------------------------------------------
+
+/// Proverbe ou citation affiché sur les écrans.
+model Proverb {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  /// Qui a dit ce proverbe (ou « Proverbe arabe »…)
+  author         String       @default("")
+  language       String       @default("fr")
+  /// LIBRARY (bibliothèque intégrée) | EXCEL | ONLINE (ZenQuotes) | MANUAL
+  source         String       @default("MANUAL")
+  active         Boolean      @default(true)
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, text])
+  @@index([organizationId, active])
+}
+
+/// Idée du jour retenue par les RH (reçue par e-mail via le QR code).
+model DailyIdea {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  text           String
+  employeeName   String       @default("")
+  department     String       @default("")
+  language       String       @default("fr")
+  active         Boolean      @default(true)
+  /// Période d'affichage (facultative)
+  startAt        DateTime?
+  endAt          DateTime?
+  /// Lieux d'affichage (JSON areas / zones / emplacements) ; vide = toute l'entité
+  places         String       @default("")
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, active])
+}
+
+/// Réglages proverbes / idées de l'entité : enchaînement, QR code, synchronisation.
+model InspirationSettings {
+  organizationId    String       @id
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  proverbsEnabled   Boolean      @default(true)
+  ideasEnabled      Boolean      @default(true)
+  /// Enchaînement : N proverbes puis M idées
+  proverbsInRow     Int          @default(3)
+  ideasInRow        Int          @default(1)
+  /// Une diapositive « proverbe / idée » toutes les N diapositives de la rotation
+  everyNContents    Int          @default(3)
+  durationSec       Int          @default(12)
+  /// Adresse à laquelle les employés envoient leurs idées (contenu du QR code)
+  ideaEmail         String       @default("idea@baladna-algeria.com")
+  /// QR code personnalisé (image envoyée) ; sinon généré automatiquement
+  qrImageId         String?
+  qrImage           MediaFile?   @relation("InspirationQr", fields: [qrImageId], references: [id], onDelete: SetNull)
+  /// Synchronisation quotidienne des citations en ligne (ZenQuotes, en anglais)
+  onlineSyncEnabled Boolean      @default(false)
+  /// Lieux d'affichage des proverbes (JSON) ; vide = toute l'entité
+  proverbPlaces     String       @default("")
+  lastOnlineSyncAt  DateTime?
+  updatedAt         DateTime     @updatedAt
+}
+
+// ---------------------------------------------------------------------
+// Employé du mois (par entité)
+// ---------------------------------------------------------------------
+
+/// Proposition d'un manager ; la Direction / les RH choisissent les lauréats.
+model EmployeeNomination {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Mois récompensé (AAAA-MM)
+  month          String
+  fullName       String
+  jobTitle       String       @default("")
+  department     String       @default("")
+  photoId        String?
+  photo          MediaFile?   @relation("NominationPhoto", fields: [photoId], references: [id], onDelete: SetNull)
+  /// Motif (SAFETY, QUALITY, TEAMWORK…)
+  reason         String
+  /// Pourquoi : explication du manager
+  details        String
+  /// Lieu de travail de l'employé (JSON areas / zones / emplacements) ; vide = non précisé
+  workplace      String       @default("")
+  /// Lieux d'affichage du lauréat (JSON) ; vide = toute l'entité
+  displayPlaces  String       @default("")
+  /// PROPOSED | SELECTED | NOT_SELECTED
+  status         String       @default("PROPOSED")
+  proposedById   String
+  proposedBy     User         @relation("NominationProposedBy", fields: [proposedById], references: [id])
+  decidedById    String?
+  decidedBy      User?        @relation("NominationDecidedBy", fields: [decidedById], references: [id])
+  decidedAt      DateTime?
+  decisionNote   String       @default("")
+  /// Affichage sur les écrans (lauréat)
+  displayFrom    DateTime?
+  displayUntil   DateTime?
+  /// Affichage du lauréat activé (false = retiré des écrans sans annuler la décision)
+  displayEnabled Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, month])
+  @@index([organizationId, status])
+}
+
+/// Area : premier niveau de lieu dans une entité (ex. Usine, Administration).
+/// Hiérarchie : Entité → Area → Zone → Emplacement exact.
+model Area {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  zones          Zone[]
+  assignments    AssignmentArea[]
+  contents       ContentArea[]
+  tickerMessages TickerArea[]
+  alerts         AlertArea[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, name])
+}
+
+/// Emplacement exact dans une zone (ex. « Mur nord, près de la pointeuse »).
+model ExactLocation {
+  id             String            @id @default(cuid())
+  zoneId         String
+  zone           Zone              @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  name           String
+  screens        Screen[]
+  assignments    AssignmentLocation[]
+  contents       ContentLocation[]
+  tickerMessages TickerLocation[]
+  alerts         AlertLocation[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([zoneId, name])
+}

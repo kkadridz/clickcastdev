@@ -3,7 +3,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Access, type AuthUser, type LoginInput } from '@baladna/shared';
-import { api, setUnauthorizedHandler } from '../lib/api';
+import { setAuthToken, api, setUnauthorizedHandler } from '../lib/api';
 import { DEFAULT_UI_LANG, useT } from './i18n';
 
 interface AuthState {
@@ -32,11 +32,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (input: LoginInput) => {
-    setUser(await api<AuthUser>('/auth/login', { method: 'POST', body: input }));
+    const { token, ...me } = await api<AuthUser & { token?: string }>('/auth/login', { method: 'POST', body: input });
+    if (token) setAuthToken(token);
+    setUser(me);
   }, []);
 
   const logout = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setAuthToken(null);
     setUser(null);
   }, []);
 

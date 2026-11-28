@@ -4,6 +4,7 @@
  *
  * Les dates sont saisies en heure locale de l'usine et envoyées au format ISO.
  */
+import { mediaUrl as mediaLink } from '../../lib/api';
 import {
   PERSON_TYPES,
   type AnnouncementDetails,
@@ -376,7 +377,7 @@ export function toInput(s: FormState, action: SaveAction): AnnouncementInput {
 
 // --- Aperçu --------------------------------------------------------------
 const orNull = (v: string) => (v.trim() ? v.trim() : null);
-const mediaUrl = (id: string | null) => (id ? `/api/media/${id}` : null);
+const mediaUrl = (id: string | null) => (id ? mediaLink(id) : null);
 
 export function toPreview(s: FormState): PlayerContent {
   const now = new Date().toISOString();

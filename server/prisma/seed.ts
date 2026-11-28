@@ -27,6 +27,11 @@ async function main() {
     console.log('[démo] La base contient déjà des données : rien à faire.');
     return;
   }
+  // En production (cloud), pas de mot de passe connu de tous : SEED_PASSWORD est obligatoire.
+  if (process.env.NODE_ENV === 'production' && !process.env.SEED_PASSWORD) {
+    console.error('❌ [démo] Base vide en production : définissez SEED_PASSWORD (mot de passe des comptes créés).');
+    process.exit(1);
+  }
   console.log('[démo] Création des données de démonstration…');
 
   // --- Entités et rôles système ------------------------------------------

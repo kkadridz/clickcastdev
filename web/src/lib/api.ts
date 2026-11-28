@@ -1,10 +1,43 @@
 /**
  * Client pour appeler l'API du serveur.
- * Les adresses sont relatives (/api/...) : l'interface et l'API sont
- * servies depuis la même adresse, en local comme dans le cloud.
- * Le cookie de session est envoyé automatiquement par le navigateur.
+ *
+ * Adresse de l'API :
+ *  - en local (et si l'interface est servie par le serveur Node) : adresses relatives /api/… ;
+ *  - interface hébergée ailleurs (Vercel) : VITE_API_URL, ex. https://clickcast-api.onrender.com
+ *    (variable d'environnement lue à la compilation, jamais écrite en dur).
+ *
+ * Connexion : cookie de session (même adresse) ET jeton « Authorization: Bearer » (interface
+ * hébergée ailleurs : le navigateur bloque les cookies d'un autre site).
  */
 import type { ApiErrorBody } from '@baladna/shared';
+
+/** Adresse du serveur (vide = même adresse que l'interface). */
+export const API_ORIGIN = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
+const API_BASE = `${API_ORIGIN}/api`;
+
+/** Lien d'un média envoyé (image, vidéo, PDF). */
+export const mediaUrl = (id: string) => `${API_BASE}/media/${id}`;
+
+// --- Jeton de session du back-office ---------------------------------------------
+const TOKEN_KEY = 'baladna.admin.token';
+let authToken: string | null = (() => {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+})();
+export const getAuthToken = () => authToken;
+export function setAuthToken(token: string | null) {
+  authToken = token;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* stockage indisponible : le jeton reste valable jusqu'au rechargement */
+  }
+}
+const authHeader = (): Record<string, string> => (authToken ? { Authorization: `Bearer ${authToken}` } : {});
 
 /** Erreur renvoyée par l'API, avec le message et les erreurs par champ. */
 export class ApiError extends Error {
@@ -53,10 +86,11 @@ export async function api<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
       headers: {
+        ...authHeader(),
         ...orgHeader(),
         ...(options.body !== undefined && { 'Content-Type': 'application/json' }),
         ...options.headers,
@@ -79,9 +113,9 @@ export const apiGet = <T>(path: string) => api<T>(path);
 export function apiUploadWithProgress<T>(path: string, file: File, onProgress: (percent: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api${path}`);
-    xhr.withCredentials = true;
-    for (const [k, v] of Object.entries(orgHeader())) xhr.setRequestHeader(k, v);
+    xhr.open('POST', `${API_BASE}${path}`);
+    xhr.withCredentials = !API_ORIGIN;
+    for (const [k, v] of Object.entries({ ...authHeader(), ...orgHeader() })) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
@@ -111,7 +145,7 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
   form.append('file', file);
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'same-origin', headers: orgHeader() });
+    res = await fetch(`${API_BASE}${path}`, { method: 'POST', body: form, credentials: 'same-origin', headers: { ...authHeader(), ...orgHeader() } });
   } catch {
     throw new ApiError(0, 'Serveur injoignable : vérifiez la connexion réseau');
   }
@@ -122,7 +156,7 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
 export async function apiDownload(path: string, filename: string): Promise<void> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { credentials: 'same-origin', headers: orgHeader() });
+    res = await fetch(`${API_BASE}${path}`, { credentials: 'same-origin', headers: { ...authHeader(), ...orgHeader() } })
   } catch {
     throw new ApiError(0, 'Serveur injoignable : vérifiez la connexion réseau');
   }

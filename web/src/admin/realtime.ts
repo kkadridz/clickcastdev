@@ -5,11 +5,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { ADMIN_EVENTS, type AlertDto, type PlacesDto, type ZoneDto } from '@baladna/shared';
-import { api } from '../lib/api';
+import { API_ORIGIN, api, getAuthToken } from '../lib/api';
 
 let socket: Socket | null = null;
 export function adminSocket(): Socket {
-  socket ??= io('/admin', { withCredentials: true });
+  // Jeton relu à chaque (re)connexion : il change après une nouvelle connexion au back-office.
+  socket ??= io(`${API_ORIGIN}/admin`, { withCredentials: !API_ORIGIN, auth: (cb) => cb({ token: getAuthToken() }) });
   return socket;
 }
 export function closeAdminSocket() {

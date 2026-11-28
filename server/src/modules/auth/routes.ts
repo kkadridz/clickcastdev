@@ -70,9 +70,10 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
     data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
   });
   await audit(req, 'LOGIN', 'User', user.id, undefined, user.id);
-  openSession(res, user.id);
+  const token = openSession(res, user.id);
 
-  const body: AuthUser = {
+  const body: AuthUser & { token: string } = {
+    token,
     id: user.id,
     email: user.email,
     name: user.name,

@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
 import type { HealthResponse } from '@baladna/shared';
@@ -43,8 +44,24 @@ export function createApp() {
   app.use(
     helmet({
       contentSecurityPolicy: { directives: { upgradeInsecureRequests: config.isProduction ? [] : null } },
+      // Images, vidéos et PDF peuvent être affichés par l'interface hébergée à une autre adresse (Vercel).
+      crossOriginResourcePolicy: { policy: config.webOrigins.length ? 'cross-origin' : 'same-origin' },
     }),
   );
+  // Interface hébergée ailleurs (Vercel) : elle a le droit d'appeler l'API (connexion par jeton).
+  if (config.webOrigins.length) {
+    app.use(
+      '/api',
+      cors({
+        origin: config.webOrigins,
+        credentials: true,
+        allowedHeaders: ['Content-Type', 'Authorization', 'X-Organization-Id', 'Range'],
+        // Lecture « par morceaux » des vidéos et des PDF.
+        exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges', 'Content-Disposition'],
+        maxAge: 600,
+      }),
+    );
+  }
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 

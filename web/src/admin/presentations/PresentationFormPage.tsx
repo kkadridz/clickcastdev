@@ -26,7 +26,7 @@ import {
   type SaveAction,
   type TargetMode,
 } from '@baladna/shared';
-import { api, ApiError } from '../../lib/api';
+import { mediaUrl, api, ApiError } from '../../lib/api';
 import { DocumentSlide } from '../../slides/DocumentSlide';
 import { cn } from '../../slides/parts';
 import { emptyForm, toDateTimeInput } from '../announcements/formState';
@@ -156,7 +156,7 @@ export function PresentationFormPage() {
       layout: null,
       persons: [],
       details: {} as PlayerContent['details'],
-      documentUrl: `/api/media/${form.documentId}`,
+      documentUrl: mediaUrl(form.documentId),
       pageCount: info.pageCount,
       pageSec: Math.max(1, pageSecOf(form) || 10),
       advanceMode: form.advanceMode,
